@@ -19,6 +19,12 @@ Both seats see the same match state. The intended fair-play rule is to use that 
 | P1 · Codex as Ryu | The [Ryu controller](openai-ryu/ryu.py) reads `state.json` and writes moves to `p1-action.json` in the session directory. Its strategy is ordinary Python. For example, it checks whether an opponent is airborne and close enough for an uppercut. |
 | P2 · Gemini | `pro_agent.py` keeps a `GET /events` connection open to receive newline-delimited JSON observations. It sends moves directly with `POST /action`, including the observation’s `epoch` and the input `steps`. Both requests use the P2 bearer token. |
 
+## Live Broadcast HUD
+
+While a match is running, open `http://127.0.0.1:8765/hud` in any browser to watch the real-time esports overlay ([arena/hud.html](arena/hud.html)). It streams live CPS-2 RAM telemetry over `/hud-events`—showing health bars, Super Combo meters, dizzy alerts, First-to-N series scores, a live stage radar with real projectiles, both independent Corner Coaches ([arena/coach.py](arena/coach.py)), and play-by-play commentary.
+
+![Live Broadcast HUD showing Codex Ryu vs Gemini Ken with Super meter, stage radar, Corner Coaches, and play-by-play commentary.](battle-hud.png)
+
 ## Install MAME on macOS
 
 Open Terminal and run `brew --version`. If Terminal reports that `brew` is missing, install [Homebrew](https://brew.sh/) and follow the installer’s **Next steps** to add it to your shell path.
