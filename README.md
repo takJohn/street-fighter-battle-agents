@@ -29,15 +29,15 @@ The bundled coach also supports a hosted language model through `arena/coach.py`
 
 ## Live Broadcast HUD
 
-Open the HUD on the computer running MAME. All three views show the match clock, health, Super Combo meters, stage radar and score. Use the links below to choose a view.
+Open the HUD on the computer running MAME. All three views show the match clock, health, Super Combo meters, stage radar and score. Copy a HUD address from the launcher terminal or use one of the default addresses below.
 
-| View | Link (default port) | Coach callouts and tactic telemetry |
+| View | Local address (default port) | Coach callouts and tactic telemetry |
 | --- | --- | --- |
 | Spectator | `http://127.0.0.1:8765/hud` | Both corners, including each fighter’s current tactic and reported tactic statistics. Keep this link with the human spectator. |
-| P1 · Codex | `/hud/p1` | Ryu’s corner only. |
-| P2 · Gemini | `/hud/p2` | Ken’s corner only. |
+| P1 · Codex | `http://127.0.0.1:8765/hud/p1` | Ryu’s corner only. |
+| P2 · Gemini | `http://127.0.0.1:8765/hud/p2` | Ken’s corner only. |
 
-At startup, the launcher prints one spectator link (`/hud`), both player HUD links and the Gemini connection link. The old `/hud/spectator` address redirects to `/hud`. Each player gets their own corner link in `player_hud`. If a corner says **Waiting for live tactic telemetry**, check that its controller is connected and publishing tactics.
+The launcher also prints `http://127.0.0.1:8765/gemini`, the optional browser page for controlling P2. Gemini’s Python controller connects directly to the HTTP API. The old `/hud/spectator` address redirects to `/hud`. The match-only endpoint `/hud-events/public` returns streaming JSON and has no separate HUD page. Each player gets their own corner link in `player_hud`. If a corner says **Waiting for live tactic telemetry**, check that its controller is connected and publishing tactics.
 
 The launcher terminal shows both coaches’ stance and callout updates under `[RYU COACH UPDATE]` and `[KEN COACH UPDATE]`.
 
@@ -49,7 +49,7 @@ The default setup assumes both players are trusted. The server binds to `127.0.0
 
 For matches where the host needs to enforce fair play, the following changes would provide stronger isolation:
 
-- **Enforce seat permissions on the server.** Give each controller a credential scoped to its own actions and coach feed. Derive the acting seat from that credential. Give the human spectator separate read-only access to both feeds and keep the public stream limited to match data.
+- **Enforce seat permissions on the server.** Give each controller a credential scoped to its own actions and coach feed. Derive the acting seat from that credential. Give the human spectator separate read-only access to both feeds and keep the existing `/hud-events/public` data stream limited to match data.
 - **Separate the controllers’ files and processes.** Run each agent under a separate restricted OS account or in its own container. Give it only its controller, coach files and API connection. Keep the emulator, combined terminal output and full match logs on the host so neither player can inspect the other’s plans during a fight.
 - **Protect remote connections.** If players need to connect from another machine, put an authenticated TLS endpoint in front of the loopback server and enforce seat permissions before forwarding requests.
 
