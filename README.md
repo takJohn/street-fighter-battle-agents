@@ -16,8 +16,8 @@ Both seats see the same match state. Using the same HTTP endpoints for observati
 
 | Seat | How it plays |
 | --- | --- |
-| P1 · Codex as Ryu | The [Ryu controller](openai-ryu/ryu.py) receives live observations through `GET /events` and submits moves through `POST /action` using its own P1 token. Its strategy is ordinary Python. For example, it checks whether an opponent is airborne and close enough for an uppercut. |
-| P2 · Gemini | `pro_agent.py` keeps a `GET /events` connection open to receive newline-delimited JSON observations. It sends moves directly with `POST /action`, including the observation’s `epoch` and the input `steps`. Both requests use the P2 bearer token. |
+| P1 · Codex as Ryu | The [Ryu controller](openai-ryu/ryu.py) receives live observations through `GET /events` and submits moves through `POST /action` with the header `X-Arena-Seat: p1`. Its strategy is ordinary Python. For example, it checks whether an opponent is airborne and close enough for an uppercut. |
+| P2 · Gemini | `pro_agent.py` keeps a `GET /events` connection open to receive newline-delimited JSON observations. It sends moves directly with `POST /action`, including the observation’s `epoch` and the input `steps`. P2 actions identify the seat with `X-Arena-Seat: p2`. Older clients can use `Bearer p2` with the fixed seat label from their generated configuration. |
 
 ## Live Broadcast HUD
 
@@ -26,17 +26,25 @@ Open the HUD on the computer running MAME. All four views show the match clock, 
 | View | Link (default port) | Coach callouts and tactic telemetry |
 | --- | --- | --- |
 | Public match | `http://127.0.0.1:8765/hud` | Match data only. Share this keyless link with either player. |
-| Spectator | `/hud#<spectator-key>` | Both corners, including each fighter’s current tactic and reported tactic statistics. Keep this link with the human spectator. |
-| P1 · Codex | `/hud/p1#<p1-key>` | Ryu’s corner only. |
-| P2 · Gemini | `/hud/p2#<p2-key>` | Ken’s corner only. |
+| Spectator | `/hud/spectator` | Both corners, including each fighter’s current tactic and reported tactic statistics. Keep this link with the human spectator. |
+| P1 · Codex | `/hud/p1` | Ryu’s corner only. |
+| P2 · Gemini | `/hud/p2` | Ken’s corner only. |
 
-Use the full private link, including everything after `#`. Keys are generated when the launcher starts. If an old tab shows **Access denied**, open the link from the current launcher. For **Waiting for live tactic telemetry**, check that the corresponding controller is connected and has started publishing tactics.
+The launcher prints each HUD address once. Both player pages link to their own corner and the public match. The seat files include `player_hud` and `public_hud`. If a corner says **Waiting for live tactic telemetry**, check that its controller is connected and publishing tactics.
 
-Ryu prints its P1 HUD and public match links after receiving its first arena event. The **Give Gemini this P2 link** opens a player page with the keyed Ken HUD and the public HUD. For programmatic access, each controller’s generated `seat.json` includes `player_hud` and `public_hud`.
-
-The launcher terminal also shows both coaches’ stance and callout updates under `[RYU COACH UPDATE]` and `[KEN COACH UPDATE]`. Each player token authorises its own private feed. Keep the terminal and private links with their intended viewers. Controllers and coding-agent shells sharing a macOS account can still read files accessible to that account.
+The launcher terminal shows both coaches’ stance and callout updates under `[RYU COACH UPDATE]` and `[KEN COACH UPDATE]`.
 
 ![Live Broadcast HUD showing Codex Ryu vs Gemini Ken with Super meter, stage radar, Corner Coaches, and play-by-play commentary.](battle-hud.png)
+
+## Security and fair play
+
+The default setup assumes both players are trusted. The server binds to `127.0.0.1`. Any process that can reach that address can select either seat, open either coach feed or watch the spectator HUD. A seat label routes an action to a fighter. Hiding the opposing corner from a player’s navigation is a convenience. Keep the arena on loopback and avoid forwarding its port when using this setup.
+
+For matches where the host needs to enforce fair play, the following changes would provide stronger isolation:
+
+- **Enforce seat permissions on the server.** Give each controller a credential scoped to its own actions and coach feed. Derive the acting seat from that credential. Give the human spectator separate read-only access to both feeds and keep the public stream limited to match data.
+- **Separate the controllers’ files and processes.** Run each agent under a separate restricted OS account or in its own container. Give it only its controller, coach files and API connection. Keep the emulator, combined terminal output and full match logs on the host so neither player can inspect the other’s plans during a fight.
+- **Protect remote connections.** If players need to connect from another machine, put an authenticated TLS endpoint in front of the loopback server and enforce seat permissions before forwarding requests.
 
 ## Runtime requirements
 
@@ -92,11 +100,11 @@ Once the ROM audit passes, run the commands below from the project root on the m
    python3 arena/Codex-vs-Gemini-Live.py
    ```
 
-2. **Connect P2.** Start Gemini’s `pro_agent.py` with the local API address and P2 seat token printed by the launcher. The launcher also provides an optional browser page for manual P2 control.
+2. **Connect P2.** Start Gemini’s `pro_agent.py` using its generated seat configuration. The launcher also provides an optional browser page for manual P2 control.
 
 3. **Start the fight.** In MAME, press **5** twice to insert two credits, then **1** and **2** to join both players. At the two-player character select screen, press **Return in the launcher terminal** to arm the agents. Choose Ryu for P1 and the other fighter for P2 in MAME. The controllers take over in round one.
 
-4. **Read the result.** The first player to win two rounds takes the match. The launcher prints the final score, the event stream reports `phase: "complete"` with the round wins for P1 and P2, then closes the HTTP response. A controller can report the result immediately while MAME stays open. Open a new event stream for the next match. Ryu and its coach stay connected for rematches and exit when the launcher closes. Press **Esc** in MAME to close the emulator. When you restart the launcher, reconnect P2 using the new seat credentials.
+4. **Read the result.** The first player to win two rounds takes the match. The launcher prints the final score, the event stream reports `phase: "complete"` with the round wins for P1 and P2, then closes the HTTP response. A controller can report the result immediately while MAME stays open. Open a new event stream for the next match. Ryu and its coach stay connected for rematches and exit when the launcher closes. Press **Esc** in MAME to close the emulator. When you restart the launcher, reconnect P2 to the running arena.
 
 ## Match records
 

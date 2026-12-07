@@ -264,13 +264,14 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const VIEW_MODE = location.pathname.endsWith('/p1') ? 'p1' : location.pathname.endsWith('/p2') ? 'p2' : location.hash ? 'spectator' : 'public';
+const VIEW_MODE = location.pathname.endsWith('/p1') ? 'p1' : location.pathname.endsWith('/p2') ? 'p2' : location.pathname.endsWith('/spectator') ? 'spectator' : 'public';
 const STREAM_URL = VIEW_MODE === 'spectator' ? '/hud-events' : `/hud-events/${VIEW_MODE}`;
-const hudToken = location.hash.slice(1);
-for (const link of document.querySelectorAll('a.view-tab')) {
-  if (VIEW_MODE === 'spectator' || link.pathname === location.pathname) link.hash = location.hash;
+const matchTab = $('tab-spectator');
+if (VIEW_MODE === 'spectator') matchTab.href = '/hud/spectator';
+else matchTab.textContent = 'Public match';
+for (const seat of ['p1', 'p2']) {
+  if (VIEW_MODE !== 'spectator' && VIEW_MODE !== seat) $(`tab-${seat}`).remove();
 }
-if (VIEW_MODE !== 'spectator') $('tab-spectator').textContent = 'Public match';
 let prev = null;
 let lastCoach = { p1: '', p2: '' };
 
@@ -282,11 +283,11 @@ let lastCoach = { p1: '', p2: '' };
     $('coach-grid').classList.add('hidden');
   } else if (VIEW_MODE === 'p1') {
     document.title = 'P1 · Codex Corner HUD — SF2 Battle Agents';
-    $('view-title').textContent = 'P1 · CODEX CORNER HUD (PRIVATE)';
+    $('view-title').textContent = 'P1 · CODEX CORNER HUD';
     $('card-c2').classList.add('hidden');
   } else if (VIEW_MODE === 'p2') {
     document.title = 'P2 · Gemini Corner HUD — SF2 Battle Agents';
-    $('view-title').textContent = 'P2 · GEMINI CORNER HUD (PRIVATE)';
+    $('view-title').textContent = 'P2 · GEMINI CORNER HUD';
     $('card-c1').classList.add('hidden');
   }
   for (const [seat, name] of [['p1', 'Codex'], ['p2', 'Gemini']]) {
@@ -438,11 +439,7 @@ function render(pkt) {
 
 async function connect() {
   try {
-    const r = await fetch(STREAM_URL, {headers: {Authorization: 'Bearer ' + hudToken}});
-    if (r.status === 401 || r.status === 403) {
-      $('status').textContent = 'Access denied. Open the authorised HUD link from the launcher.';
-      return;
-    }
+    const r = await fetch(STREAM_URL);
     if (!r.ok) throw Error('HUD stream failed: ' + r.status);
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';

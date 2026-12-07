@@ -1,6 +1,5 @@
 """One independent scripted HTTP client. P1 pressures, P2 alternates guard and counters."""
 import json
-import os
 import sys
 import time
 from urllib.error import HTTPError
@@ -31,9 +30,9 @@ def decide(s, player):
     return burst * (width//4)
 
 
-def run(player,url,token):
+def run(player,url):
     epoch = 0
-    headers = {"Authorization":"Bearer "+token,"Content-Type":"application/json"}
+    headers = {"X-Arena-Seat":f"p{player}","Content-Type":"application/json"}
     def request(path, data=None):
         payload = None if data is None else json.dumps(data).encode()
         with urlopen(Request(url+path,data=payload,headers=headers),timeout=3) as r:
@@ -53,4 +52,4 @@ def run(player,url,token):
         time.sleep(0.012)
 
 if __name__=="__main__":
-    run(int(sys.argv[1]),sys.argv[2],os.environ["SF2_TOKEN"])
+    run(int(sys.argv[1]),sys.argv[2])

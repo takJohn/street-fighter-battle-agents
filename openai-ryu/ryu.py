@@ -269,22 +269,16 @@ def events(url, headers):
 
 def play(seat, coach_folder=ROOT, rematch=False):
     url = seat["url"]
-    headers = {"Authorization": "Bearer " + seat["token"], "Content-Type": "application/json"}
+    headers = {"X-Arena-Seat": "p1", "Content-Type": "application/json"}
     strategy = RyuStrategy()
     coach = CoachBridge(coach_folder)
     next_frame = 0
-    show_links = True
     for state in events(url, headers):
-        if show_links:
-            print(f"P1 Ryu HUD: {url}/hud/p1#{seat['token']}", flush=True)
-            print(f"Public match HUD: {url}/hud", flush=True)
-            show_links = False
         if state["phase"] == "complete":
             coach.observe(state, force=True)
             print("Final score", *state["wins"], flush=True)
             if not rematch:
                 return
-            show_links = True
             next_frame = 0
             continue
         if state["phase"] == "between_rounds":
@@ -327,8 +321,8 @@ if __name__ == "__main__":
     try:
         seat = json.loads((ROOT / "seat.json").read_text())
         sess = Path(seat["session"])
-        if not seat.get("url") or not seat.get("token"):
-            parser.error("Restart the arena launcher to generate HTTP seat credentials")
+        if not seat.get("url"):
+            parser.error("Restart the arena launcher to generate the P1 seat file")
     except (OSError, ValueError, KeyError) as err:
         parser.error(f"Start the arena launcher to generate the P1 seat file ({err})")
     if args.session is not None and args.session.resolve() != sess.resolve():

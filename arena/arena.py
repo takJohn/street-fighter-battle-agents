@@ -3,7 +3,6 @@ import argparse
 import json
 import os
 import select
-import secrets
 import shutil
 import subprocess
 import sys
@@ -89,7 +88,6 @@ class Arena:
     def __init__(self, folder, mode, width, seconds, log):
         self.folder, self.mode, self.width = folder, mode, width
         self.seconds, self.log = seconds, log
-        self.tokens = [secrets.token_urlsafe(24) for _ in range(2)]
         self.lock = threading.RLock()
         self.state = {"epoch": 0, "phase": "setup"}
         self.pending = {}
@@ -219,16 +217,16 @@ class API(BaseHTTPRequestHandler):
 
     def dispatch(self):
         arena = self.server.arena
-        token = self.headers.get("Authorization", "").removeprefix("Bearer ")
-        if not token or token not in arena.tokens:
-            return self.reply(401, {"error":"seat token required"})
-        player = arena.tokens.index(token)
         try:
             if self.command=="GET" and self.path=="/state":
                 with arena.lock:
                     arena.refresh()
                     value = arena.state.copy()
             elif self.command=="POST" and self.path=="/action":
+                seat = self.headers.get("X-Arena-Seat") or self.headers.get("Authorization", "").removeprefix("Bearer ")
+                if seat not in ("p1", "p2"):
+                    return self.reply(400, {"error": "set X-Arena-Seat to p1 or p2"})
+                player = 0 if seat == "p1" else 1
                 size = int(self.headers.get("Content-Length", 0))
                 if not 0 < size <= 32768:
                     raise ValueError("invalid body length")
@@ -293,12 +291,9 @@ def main(start_player=None):
             try:
                 if start_player is not None:
                     bots.append(start_player(http))
-                for p,token in enumerate(arena.tokens,1):
-                    if args.external:
-                        print(f"P{p} seat token: {token}",flush=True)
-                    else:
-                        bots.append(subprocess.Popen([sys.executable,str(ROOT/"bot.py"),str(p),url],
-                                                     env=dict(os.environ,SF2_TOKEN=token)))
+                if not args.external:
+                    for player in (1, 2):
+                        bots.append(subprocess.Popen([sys.executable, str(ROOT/"bot.py"), str(player), url]))
                 start = time.monotonic()
                 while not (folder/"lua-ready").exists():
                     if proc.poll() is not None or time.monotonic()-start>60:

@@ -1,7 +1,6 @@
-"""Launch the installed arena with two authenticated HTTP seats."""
+"""Launch the installed arena with two local HTTP seats."""
 import json
 import time
-import secrets
 import subprocess
 import sys
 import tempfile
@@ -20,7 +19,6 @@ FIRST_TO = 3
 class Match(arena.Arena):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.spectator_token = secrets.token_urlsafe(32)
         self.series_wins = [0, 0]
         self._scored_complete_epoch = -1
 
@@ -41,8 +39,7 @@ PAGE = b"""<!doctype html><meta charset="utf-8"><title>Gemini | Player 2</title>
 <h1>Gemini &middot; Player 2</h1><p><a id="corner" href="/hud/p2">P2 Gemini HUD</a> &middot; <a href="/hud">Public match HUD</a></p><h2 id="outcome" role="alert"></h2><p id="status">Connecting</p>
 <pre id="state"></pre><div id="moves"></div><p id="receipt"></p><label>Frame sequence (JSON) <textarea id="plan" rows="3" cols="54">[{"frames":30,"keys":["forward"]}]</textarea></label> <button id="sendPlan">Send sequence</button>
 <script>
-const token=location.hash.slice(1), headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
-document.getElementById('corner').hash=location.hash;
+const headers={'X-Arena-Seat':'p2','Content-Type':'application/json'};
 let current=null, sent=-1, busy=false;
 const step=(frames,...keys)=>({frames,keys});
 const moves={Advance:[step(56,'forward')],Retreat:[step(36,'back')],Guard:[step(64,'down','back')],
@@ -131,7 +128,7 @@ def read_coach_feeds(scope="spectator"):
 class Seats(arena.API):
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path in ("/hud", "/hud/p1", "/hud/p2"):
+        if path in ("/hud", "/hud/spectator", "/hud/p1", "/hud/p2"):
             hud_file = Path(__file__).resolve().parent / "hud.html"
             body = hud_file.read_bytes() if hud_file.is_file() else b"<h1>HUD missing</h1>"
             self.send_response(200)
@@ -143,12 +140,6 @@ class Seats(arena.API):
         elif path in ("/hud-events", "/hud-events/p1", "/hud-events/p2", "/hud-events/public"):
             scope = path.split("/")[-1] if path != "/hud-events" else "spectator"
             match = self.server.arena
-            auth = self.headers.get("Authorization", "")
-            allowed = ["Bearer " + match.spectator_token]
-            if scope in ("p1", "p2"):
-                allowed.append("Bearer " + match.tokens[0 if scope == "p1" else 1])
-            if scope != "public" and auth not in allowed:
-                return self.reply(403 if auth else 401, {"error": "HUD access denied"})
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Cache-Control", "no-store")
@@ -180,8 +171,6 @@ class Seats(arena.API):
                 return
         elif self.path == "/events":
             match = self.server.arena
-            if self.headers.get("Authorization", "").removeprefix("Bearer ") not in match.tokens:
-                return self.reply(401, {"error":"seat token required"})
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Cache-Control", "no-store")
@@ -212,13 +201,13 @@ class Seats(arena.API):
         else:
             super().do_GET()
 
-def write_seat_files(port, p1_token, p2_token):
+def write_seat_files(port):
     root = Path(__file__).resolve().parent.parent
     url = f"http://127.0.0.1:{port}"
     hud = f"{url}/hud"
     seats = [
-        (root / "gemini-ken" / "seat.json", {"url": url, "token": p2_token, "hud": f"{hud}/p2#{p2_token}", "public_hud": hud, "player_hud": f"{hud}/p2#{p2_token}", "first_to": FIRST_TO}),
-        (root / "openai-ryu" / "seat.json", {"url": url, "token": p1_token, "session": str(session), "hud": f"{hud}/p1#{p1_token}", "public_hud": hud, "player_hud": f"{hud}/p1#{p1_token}", "first_to": FIRST_TO}),
+        (root / "gemini-ken" / "seat.json", {"url": url, "token": "p2", "hud": f"{hud}/p2", "public_hud": hud, "player_hud": f"{hud}/p2", "first_to": FIRST_TO}),
+        (root / "openai-ryu" / "seat.json", {"url": url, "session": str(session), "hud": f"{hud}/p1", "public_hud": hud, "player_hud": f"{hud}/p1", "first_to": FIRST_TO}),
     ]
     for path, payload in seats:
         if path.parent.is_dir():
@@ -228,7 +217,7 @@ def write_seat_files(port, p1_token, p2_token):
 
 
 def start_ryu(server):
-    write_seat_files(server.server_port, *server.arena.tokens)
+    write_seat_files(server.server_port)
     script = base.parent / "openai-ryu" / "ryu.py"
     return subprocess.Popen(
         [sys.executable, "-u", str(script), str(session), "--live-coach", "--rematch"],
@@ -257,10 +246,10 @@ class Server(arena.ThreadingHTTPServer):
         # Start with the existing broadcast so old callouts are not replayed.
         self.last_ken_update = self.ken_coach_update()
         print(f"Public match HUD: http://127.0.0.1:{self.server_port}/hud", flush=True)
-        print(f"Spectator HUD: http://127.0.0.1:{self.server_port}/hud#{self.arena.spectator_token}", flush=True)
-        print(f"P1 Codex HUD:  http://127.0.0.1:{self.server_port}/hud/p1#{self.arena.tokens[0]}", flush=True)
-        print(f"P2 Gemini HUD: http://127.0.0.1:{self.server_port}/hud/p2#{self.arena.tokens[1]}", flush=True)
-        print(f"Give Gemini this P2 link: http://127.0.0.1:{self.server_port}/gemini#{self.arena.tokens[1]}", flush=True)
+        print(f"Spectator HUD: http://127.0.0.1:{self.server_port}/hud/spectator", flush=True)
+        print(f"P1 Codex HUD:  http://127.0.0.1:{self.server_port}/hud/p1", flush=True)
+        print(f"P2 Gemini HUD: http://127.0.0.1:{self.server_port}/hud/p2", flush=True)
+        print(f"Give Gemini this P2 link: http://127.0.0.1:{self.server_port}/gemini", flush=True)
         print("Codex match directory:", session, flush=True)
         return super().serve_forever(*args, **kwargs)
 
