@@ -25,6 +25,15 @@ While a match is running, open `http://127.0.0.1:8765/hud` in any browser to wat
 
 ![Live Broadcast HUD showing Codex Ryu vs Gemini Ken with Super meter, stage radar, Corner Coaches, and play-by-play commentary.](battle-hud.png)
 
+## Runtime requirements
+
+- **Python 3.10 or newer.** Check with `python3 --version`. The arena, Ryu controller and bundled coach use Python’s standard library.
+- **MAME with a graphical display.** Start it from a desktop terminal. MAME runs the bundled Lua script using its built-in scripting engine.
+- **Game files.** Supply `ssf2t.zip` and the QSound firmware `dl-1425.bin`. The setup and ROM audit commands below check their locations and compatibility.
+- **A second player.** Connect an HTTP controller such as Gemini’s `pro_agent.py`, or use the launcher’s browser controls for manual P2 play.
+
+The default Ryu coach runs locally without an API key. If you choose a hosted provider for the bundled coach, it needs internet access and the corresponding environment variable, either `OPENAI_API_KEY` for OpenAI, or `GEMINI_API_KEY` (also accepted as `GOOGLE_API_KEY`) for Gemini.
+
 ## Install MAME on macOS
 
 Open Terminal and run `brew --version`. If Terminal reports that `brew` is missing, install [Homebrew](https://brew.sh/) and follow the installer’s **Next steps** to add it to your shell path.

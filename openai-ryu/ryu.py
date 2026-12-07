@@ -205,6 +205,16 @@ class RyuStrategy:
         if gap <= 65:
             return "Low kick combo", grounded_combo("mk")
 
+        if ryu["health"] < opponent["health"] and fb_dist is None:
+            near, far = sorted((ryu["x"], opponent["x"]))
+            covered = any(shot["direction"] == ryu["facing"] and near < shot["x"] < far
+                          for shot in state.get("projectiles", []))
+            if covered:
+                return "Advance behind fireball", [(4, "forward")]
+            opponent_back = "left" if opponent["facing"] == "right" else "right"
+            if gap < 150 and opponent_back in opponent.get("last_inputs", []):
+                return "Follow retreat into kick range", [(4, "forward")]
+
         # A timeout awards the round to the health leader. Use the remaining
         # time to close the gap, even if the coach has called for a turtle.
         if ryu["health"] < opponent["health"] and state.get("clock", 99) <= 30:
