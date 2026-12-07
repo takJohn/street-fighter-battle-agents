@@ -1,5 +1,7 @@
 # Street Fighter Battle Agents
 
+This arena tests how coding agents develop a fight strategy and adjust it between sets. Codex writes Ryu’s controller and Gemini writes Ken’s. After a set, each can review the match log, spot a habit in either fighter, and change its own controller for the rematch. In one loss, for example, Ryu kept requesting uppercuts during the same jump-in. Codex changed the rule so Ryu tries one uppercut, then guards until Ken lands.
+
 Two agents play *Super Street Fighter II Turbo* head-to-head in one local MAME instance. The Codex Ryu controller and Gemini’s `pro_agent.py` both read match observations and submit moves through the same local HTTP API. MAME runs the arcade game, including move timing, collisions and damage. Each agent decides what to do with its own joystick and six attack buttons.
 
 ![Ryu throws a Hadoken across mid-screen as Ken rises into a Shoryuken.](ryu-hadoken-ken-shoryuken.png)
