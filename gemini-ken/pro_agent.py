@@ -381,6 +381,14 @@ class CoachBridge:
         self.dx_samples = []
         self.opp_proj_frames = 0
         self.opp_jump_frames = 0
+        self.round_jump_dmg = 0
+
+    def reset_round(self):
+        self.round_jump_dmg = 0
+
+    def record_jump_damage(self, label, taken):
+        if taken > 0 and label and ("JUMP" in label or "CROSS-UP" in label):
+            self.round_jump_dmg += taken
 
     def reset_window(self):
         self.dx_samples.clear()
@@ -420,10 +428,6 @@ class CoachBridge:
             ((k, v[0], round(v[1], 1)) for k, v in selector.stats.items() if v[1] < 0),
             key=lambda x: x[2],
         )[:3]
-        jump_net = round(
-            sum(v[1] for k, v in selector.stats.items() if ("JUMP" in k or "CROSS-UP" in k) and v[1] < 0),
-            1,
-        )
         feed = {
             "frame": frame,
             "round": state.get("round", 0),
@@ -437,7 +441,7 @@ class CoachBridge:
             "avg_dx": round(sum(self.dx_samples) / max(1, len(self.dx_samples)), 1),
             "opp_projectiles_seen": self.opp_proj_frames // 10,
             "opp_jumps_seen": self.opp_jump_frames // 15,
-            "jump_damage_taken": abs(jump_net),
+            "jump_damage_taken": round(self.round_jump_dmg, 1),
             "top_tactics": [{"name": n, "uses": u, "net": s} for n, u, s in top],
             "worst_tactics": [{"name": n, "uses": u, "net": s} for n, u, s in worst],
         }
@@ -463,6 +467,7 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
     jump_bias = (coach_strat or {}).get("jump_bias", 0.35)
     fb_bias = (coach_strat or {}).get("fireball_bias", 0.55)
     protect_lead = (lead >= 10 and clock <= 25) or (lead >= 20 and clock <= 50)
+    desperate_clock = (lead < 0 and clock <= 18)
 
     # 0. DIZZY MAX-DAMAGE PUNISH: Opponent is stunned on the ground -> blow up 50%+ of their life bar!
     if opp_dizzy and dx <= 155 and not me_air:
@@ -540,7 +545,12 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
 
     # 4. Far range (dx > 155): Cautious stutter-step walk-and-block & disciplined zoning
     elif dx > 155:
-        if protect_lead or opp_super_ready or stance in ("turtle", "zoning") or fb_bias >= 0.70:
+        if desperate_clock:
+            candidates = [
+                ("CLOCK RUSH -> ADVANCE", [step(18, "forward")] + block(6), 16),
+                ("CLOCK RUSH -> LP FB CHASE", hadouken("lp") + [step(18, "forward")] + block(6), 24),
+            ]
+        elif protect_lead or opp_super_ready or stance in ("turtle", "zoning") or fb_bias >= 0.70:
             candidates = [
                 ("GUARD -> HP HADOUKEN -> GUARD", block(14) + hadouken("hp") + block(18), 28),
                 ("CAUTIOUS STUTTER WALK-IN", stutter_walk(), 22),
@@ -674,12 +684,14 @@ def main():
                         prev_me_mode = me.get("action_state", [0, 0])[0]
                         prev_opp_y = opp["y"]
                         rhythm.reset()
+                        coach.reset_round()
 
                     # Live damage tracking for adaptive tactic scoring
                     dealt = max(0, prev_hp[0] - opp["health"])
                     taken = max(0, prev_hp[1] - me["health"])
                     if dealt > 0 or taken > 0:
                         selector.record(current_label, dealt, taken)
+                        coach.record_jump_damage(current_label, taken)
                     prev_hp = [opp["health"], me["health"]]
 
                     me_mode = me.get("action_state", [0, 0])[0]

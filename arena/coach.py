@@ -101,6 +101,14 @@ def heuristic_coach(feed, fighter):
             "jump_bias": 0.10,
             "callout": f"Protect the +{lead} HP lead — guard & anti-air!",
         })
+    if lead < 0 and clock <= 20:
+        return sanitize_strategy({
+            "stance": "rushdown",
+            "aggression": 0.95,
+            "fireball_bias": 0.20,
+            "jump_bias": 0.65,
+            "callout": f"Down {lead} HP with {clock}s left — go all-in!",
+        })
     if jump_dmg >= 24:
         return sanitize_strategy({
             "stance": "balanced",
