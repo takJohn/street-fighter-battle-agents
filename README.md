@@ -113,6 +113,12 @@ Once the ROM audit passes, run the commands below from the project root on the m
 
 4. **Read the result.** The first player to win two rounds takes the match. The launcher prints the final score, the event stream reports `phase: "complete"` with the round wins for P1 and P2, then closes the HTTP response. A controller can report the result immediately while MAME stays open. Open a new event stream for the next match. Ryu and its coach stay connected for rematches and exit when the launcher closes. Press **Esc** in MAME to close the emulator. When you restart the launcher, reconnect P2 to the running arena.
 
+## Ask both agents to review each match
+
+To get a review in each chat, paste the prompt below into both agents’ sessions before the first match. Assign Codex to P1 (Ryu) and Gemini to P2 (Ken). Each session needs to be actively watching the event stream to report the finish. The launcher records the result, but an idle chat needs a new prompt to review it. This workflow uses the existing chats and requires no additional API keys.
+
+> Watch the match through your seat’s API until you receive `phase: "complete"`. Announce the final score from your fighter’s perspective. Then review the shared match observations alongside your own fighter’s inputs and tactics. Identify one pattern that mattered, cite a round or frame that shows it, and suggest one adjustment to test in the rematch. Keep the opponent’s private files and coach feed off-limits. Save controller edits for between sets.
+
 ## Match records
 
 The launch command above writes one timestamped JSON Lines file per arena session to `arena/matches/`. It records observations, submitted decisions, when inputs reached MAME, round results and the final score. To review a close finish, look for the `round_result` entries, which include both health values and the clock.
