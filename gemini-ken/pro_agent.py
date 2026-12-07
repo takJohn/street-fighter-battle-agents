@@ -239,11 +239,22 @@ def crossup_mk_hadouken():
     ]
 
 
-def walk_crmk():
-    """Fast safe footsie poke: micro-step forward -> cr.MK -> guard."""
+def stutter_walk():
+    """Cautious ST walk-and-block: never exposed for more than 5 frames so fireballs hit guard!"""
     return [
-        step(6, "forward"),
-        step(4, "down", "mk"),
+        step(5, "forward"),
+        step(8, "down", "back"),
+        step(5, "forward"),
+        step(10, "down", "back"),
+    ]
+
+
+def walk_crmk():
+    """Cautious footsie poke: micro-step -> brief guard check -> cr.MK."""
+    return [
+        step(5, "forward"),
+        step(6, "down", "back"),
+        step(3, "down", "mk"),
     ]
 
 
@@ -290,6 +301,42 @@ def incoming_projectile_dist(state, me):
             if best is None or d < best:
                 best = d
     return best
+
+
+class FireballRhythmPredictor:
+    """Reads opponent's public on-screen fireball cadence to time pro-style hard-read jump-ins."""
+    def __init__(self):
+        self.spawns = []
+        self.prev_fb_present = False
+        self.last_jump_frame = -999
+
+    def reset(self):
+        self.spawns.clear()
+        self.prev_fb_present = False
+        self.last_jump_frame = -999
+
+    def observe(self, frame, fb_dist):
+        present = fb_dist is not None
+        if present and not self.prev_fb_present:
+            # New incoming projectile spawned on screen
+            if not self.spawns or (frame - self.spawns[-1]) >= 18:
+                self.spawns.append(frame)
+                if len(self.spawns) > 4:
+                    self.spawns.pop(0)
+        self.prev_fb_present = present
+
+    def is_fireball_due(self, frame):
+        if len(self.spawns) < 2 or (frame - self.last_jump_frame) < 140:
+            return False
+        intervals = [b - a for a, b in zip(self.spawns, self.spawns[1:]) if 26 <= (b - a) <= 90]
+        if not intervals:
+            return False
+        avg_iv = sum(intervals) / len(intervals)
+        elapsed = frame - self.spawns[-1]
+        return (avg_iv * 0.78) <= elapsed <= (avg_iv * 1.15)
+
+    def mark_jumped(self, frame):
+        self.last_jump_frame = frame
 
 
 class AdaptiveSelector:
@@ -400,7 +447,7 @@ class CoachBridge:
         self.reset_window()
 
 
-def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy, coach_strat=None):
+def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy, coach_strat=None, fb_due=False):
     horizon = state.get("horizon", 240)
     mode = state.get("mode", "live")
     opp, me = state["players"][0], state["players"][1]
@@ -409,10 +456,13 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
     me_air = me["y"] > 45
     opp_mode = opp.get("action_state", [0, 0])[0]
     lead = me["health"] - opp["health"]
+    clock = state.get("clock", 99)
     super_ready = bool(me.get("super_ready", False))
+    opp_super_ready = bool(opp.get("super_ready", False) or (opp.get("super_meter") or 0) >= 44)
     stance = (coach_strat or {}).get("stance", "balanced")
-    jump_bias = (coach_strat or {}).get("jump_bias", 0.45)
-    fb_bias = (coach_strat or {}).get("fireball_bias", 0.50)
+    jump_bias = (coach_strat or {}).get("jump_bias", 0.35)
+    fb_bias = (coach_strat or {}).get("fireball_bias", 0.55)
+    protect_lead = (lead >= 10 and clock <= 25) or (lead >= 20 and clock <= 50)
 
     # 0. DIZZY MAX-DAMAGE PUNISH: Opponent is stunned on the ground -> blow up 50%+ of their life bar!
     if opp_dizzy and dx <= 155 and not me_air:
@@ -449,69 +499,77 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
         else:
             label, core, commit = "ANTI-AIR MP SHORYUKEN", dp("mp") + block(14), 22
 
-    # 2. Post-blockstun: only step forward if no second fireball is already right in our face!
-    elif just_exited_blockstun and not me_air and (fb_dist is None or fb_dist > 115):
+    # 2. Post-blockstun: cautious ground gain (short safe step, never walk into a second fireball!)
+    elif just_exited_blockstun and not me_air and (fb_dist is None or fb_dist > 130):
         if dx > 140:
-            label, core, commit = "POST-BLOCK POWER STEP -> GUARD", [step(16, "forward")] + block(10), 14
+            label, core, commit = "POST-BLOCK CAUTIOUS STEP -> GUARD", [step(8, "forward")] + block(14), 16
         elif dx >= 68:
-            label, core, commit = "POST-BLOCK MAX SWEEP", sweep() + block(14), 18
+            label, core, commit = "POST-BLOCK MAX SWEEP", sweep() + block(16), 20
         else:
             if super_ready:
                 label, core, commit = "POST-BLOCK cr.MK xx SHORYUREPPA [SUPER!]", crmk_xx_shoryureppa() + block(14), 26
             else:
-                label, core, commit = "POST-BLOCK cr.MK xx HADOUKEN", crmk_xx_hadouken("hp") + block(14), 22
+                label, core, commit = "POST-BLOCK cr.MK xx HADOUKEN", crmk_xx_hadouken("hp") + block(16), 24
 
-    # 3. REAL ON-SCREEN PROJECTILE REACTION (exact RAM x/y/direction — neutral jump far, j.HK punish mid, pure guard late!)
+    # 3. REAL ON-SCREEN PROJECTILE REACTION (iron defense — respect Ryu Super, neutral jump far, guard mid!)
     elif fb_dist is not None and not me_air:
-        if super_ready and fb_dist <= 65 and dx <= 125:
-            label, core, commit = "SUPER THROUGH FIREBALL -> SHORYUREPPA [SUPER!]", raw_shoryureppa() + block(14), 28
-        elif stance != "turtle" and 90 <= dx <= 155 and 75 <= fb_dist <= 135 and jump_bias >= 0.30:
+        if super_ready and not opp_super_ready and fb_dist <= 65 and dx <= 125:
+            label, core, commit = "SUPER THROUGH FIREBALL -> SHORYUREPPA [SUPER!]", raw_shoryureppa() + block(16), 28
+        elif not opp_super_ready and not protect_lead and stance != "turtle" and 95 <= dx <= 140 and 80 <= fb_dist <= 130 and jump_bias >= 0.40:
             label, core, commit = "FIREBALL JUMP PUNISH -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(14), 48
-        elif dx > 155 and 95 <= fb_dist <= 155:
+        elif not opp_super_ready and dx > 155 and 100 <= fb_dist <= 155:
             # Neutral jump over FAR fireballs: 0 chip, 0 pushback, never lands in Ryu's anti-air zone!
             label, core, commit = "NEUTRAL JUMP OVER FAR FIREBALL", neutral_jump_fb(), 38
-        elif fb_dist > 155:
-            # Fireball is still way across screen — steal a quick micro-step then guard cleanly
-            label, core, commit = "MICRO-STEP VS FAR FIREBALL", [step(6, "forward")] + block(16), 6
+        elif fb_dist > 165 and not opp_super_ready:
+            # Fireball is way across screen — tiny 4f step then immediately guard
+            label, core, commit = "MICRO-STEP VS FAR FIREBALL", [step(4, "forward")] + block(18), 6
         else:
-            # Too late to jump cleanly — HOLD PURE GUARD until blockstun finishes!
-            label, core, commit = "HOLD GUARD VS FIREBALL", block(18), 6
+            # Close fireball or Ryu has Super ready: HOLD PURE GUARD!
+            label, core, commit = "HOLD GUARD VS FIREBALL", block(20), 6
 
     # 3B. Mid-range Super Whiff-Punish when Ryu commits to an attack/special and Ken has full Super!
     elif super_ready and opp_mode in (8, 10) and not opp_air and not me_air and dx <= 105:
         label, core, commit = "WHIFF PUNISH -> cr.MK xx SHORYUREPPA [SUPER!]", crmk_xx_shoryureppa() + block(14), 26
 
-    # 4. Far range (dx > 155): Close the gap decisively instead of trading full-screen fireballs with Ryu!
+    # 3C. HARD-READ PREDICTIVE JUMP-IN: Opponent fell into a steady fireball rhythm -> leap over startup!
+    elif fb_due and not me_air and not opp_air and not opp_super_ready and not protect_lead and stance != "turtle" and jump_bias >= 0.25 and 115 <= dx <= 175:
+        if super_ready:
+            label, core, commit = "HARD-READ JUMP OVER FIREBALL -> j.HK cr.MK xx SHORYUREPPA [SUPER!]", dizzy_max_punish_mid() + block(14), 52
+        else:
+            label, core, commit = "HARD-READ JUMP OVER FIREBALL -> j.HK cr.MK xx FLAMING DP", jump_over_fb_combo() + block(14), 48
+
+    # 4. Far range (dx > 155): Cautious stutter-step walk-and-block & disciplined zoning
     elif dx > 155:
-        if stance in ("turtle", "zoning") or fb_bias >= 0.70 or lead >= 24:
+        if protect_lead or opp_super_ready or stance in ("turtle", "zoning") or fb_bias >= 0.70:
             candidates = [
-                ("BLK -> HP HADOUKEN -> GUARD", block(8) + hadouken("hp") + block(16), 24),
-                ("LP HADOUKEN -> CHASE IN", hadouken("lp") + [step(16, "forward")] + block(8), 24),
+                ("GUARD -> HP HADOUKEN -> GUARD", block(14) + hadouken("hp") + block(18), 28),
+                ("CAUTIOUS STUTTER WALK-IN", stutter_walk(), 22),
+                ("PATIENT GUARD -> LP HADOUKEN", block(16) + hadouken("lp") + block(16), 28),
             ]
         elif stance in ("rushdown", "anti_fireball"):
             candidates = [
-                ("POWER WALK-IN -> GUARD", [step(22, "forward")] + block(6), 16),
-                ("LP HADOUKEN -> CHASE IN", hadouken("lp") + [step(20, "forward")] + block(6), 24),
-                ("BLOCK -> POWER STEP -> GUARD", block(6) + [step(20, "forward")] + block(6), 18),
+                ("CAUTIOUS STUTTER WALK-IN", stutter_walk(), 20),
+                ("LP HADOUKEN -> STUTTER CHASE", hadouken("lp") + stutter_walk(), 26),
+                ("GUARD -> STEP -> GUARD", block(10) + [step(10, "forward")] + block(12), 20),
             ]
         else:
             candidates = [
-                ("POWER WALK-IN -> GUARD", [step(20, "forward")] + block(6), 16),
-                ("LP HADOUKEN -> CHASE IN", hadouken("lp") + [step(18, "forward")] + block(6), 24),
-                ("BLOCK -> POWER STEP -> GUARD", block(8) + [step(18, "forward")] + block(6), 18),
+                ("CAUTIOUS STUTTER WALK-IN", stutter_walk(), 20),
+                ("GUARD -> HP HADOUKEN -> GUARD", block(12) + hadouken("hp") + block(16), 26),
+                ("LP HADOUKEN -> STUTTER CHASE", hadouken("lp") + stutter_walk(), 26),
             ]
         label, core, commit = selector.choose(candidates, move_count)
 
-    # 5. Mid range (65 <= dx <= 155): Safe, reactive ST Ken footsies (zero unsafe Tatsu macros!)
+    # 5. Mid range (65 <= dx <= 155): Guard-first patient ST Ken footsies
     elif dx >= 65:
         candidates = [
-            ("cr.MK xx HADOUKEN -> GUARD", crmk_xx_hadouken("hp") + block(14), 22),
-            ("WALK -> cr.MK -> GUARD", walk_crmk() + block(12), 18),
-            ("BLOCK -> MAX SWEEP -> GUARD", block(10) + sweep() + block(14), 24),
+            ("GUARD -> cr.MK xx HADOUKEN", block(10) + crmk_xx_hadouken("hp") + block(16), 26),
+            ("STUTTER -> cr.MK -> GUARD", walk_crmk() + block(14), 22),
+            ("GUARD -> MAX SWEEP -> GUARD", block(12) + sweep() + block(16), 26),
         ]
         if dx <= 105:
-            candidates.append(("LOW CHAIN -> HADOUKEN -> GUARD", low_chain_hadouken() + block(14), 24))
-        if (stance == "rushdown" or lead <= -20) and dx <= 125:
+            candidates.append(("GUARD -> LOW CHAIN HADOUKEN", block(8) + low_chain_hadouken() + block(16), 26))
+        if not opp_super_ready and not protect_lead and (stance == "rushdown" and lead <= -35) and dx <= 120:
             candidates.append(("CROSS-UP j.MK -> cr.MK xx HADOUKEN", crossup_mk_hadouken() + block(14), 42))
         label, core, commit = selector.choose(candidates, move_count)
 
@@ -555,6 +613,7 @@ def main():
     prev_me_mode = 0
     prev_opp_y = 40
     selector = AdaptiveSelector()
+    rhythm = FireballRhythmPredictor()
     coach = CoachBridge(ROOT)
 
     waiting_for_rematch = False
@@ -614,6 +673,7 @@ def main():
                         prev_hp = [opp["health"], me["health"]]
                         prev_me_mode = me.get("action_state", [0, 0])[0]
                         prev_opp_y = opp["y"]
+                        rhythm.reset()
 
                     # Live damage tracking for adaptive tactic scoring
                     dealt = max(0, prev_hp[0] - opp["health"])
@@ -636,6 +696,8 @@ def main():
                     opp_air = opp_y > 75
                     me_air = me["y"] > 45
                     fb_dist = incoming_projectile_dist(state, me)
+                    rhythm.observe(frame, fb_dist)
+                    fb_due = rhythm.is_fireball_due(frame)
                     coach.observe(state, dx, fb_dist, opp_air, selector)
                     coach_strat = coach.poll_strategy()
 
@@ -677,8 +739,10 @@ def main():
 
                     move_count += 1
                     label, steps, commit = decide_ken(
-                        state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy, coach_strat
+                        state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy, coach_strat, fb_due=fb_due
                     )
+                    if label.startswith("HARD-READ JUMP"):
+                        rhythm.mark_jumped(frame)
 
                     try:
                         post_action(epoch, steps)

@@ -93,7 +93,7 @@ def heuristic_coach(feed, fighter):
             "aggression": 0.35,
             "callout": "Taking hits inside. Guard and let Ken commit.",
         })
-    if lead >= 28 and clock <= 45:
+    if (lead >= 10 and clock <= 25) or (lead >= 24 and clock <= 50):
         return sanitize_strategy({
             "stance": "turtle",
             "aggression": 0.25,
