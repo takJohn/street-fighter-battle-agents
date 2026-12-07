@@ -1,3 +1,4 @@
+import argparse
 import json
 import sys
 import time
@@ -6,14 +7,35 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
-URL = sys.argv[1]
-TOKEN = sys.argv[2]
-STYLE = sys.argv[3] if len(sys.argv) > 3 else "adaptive_ken"
+URL = ""
+TOKEN = ""
+STYLE = "adaptive_ken"
+REMATCH_MODE = False
+HEADERS = {}
 
-HEADERS = {
-    "Authorization": f"Bearer {TOKEN}",
-    "Content-Type": "application/json",
-}
+
+def load_connection():
+    global URL, TOKEN, STYLE, REMATCH_MODE, HEADERS
+    parser = argparse.ArgumentParser(description="Gemini ST Ken live fighter")
+    parser.add_argument("url", nargs="?", default=None, help="Arena URL (defaults to gemini-ken/seat.json)")
+    parser.add_argument("token", nargs="?", default=None, help="P2 bearer token (defaults to gemini-ken/seat.json)")
+    parser.add_argument("style", nargs="?", default="adaptive_ken")
+    parser.add_argument("--rematch", action="store_true", help="Stay connected across rematches in a First-to-N set")
+    args = parser.parse_args()
+    REMATCH_MODE = args.rematch
+    STYLE = args.style
+    if args.url and args.token:
+        URL, TOKEN = args.url, args.token
+    else:
+        seat_file = ROOT / "seat.json"
+        if not seat_file.is_file():
+            parser.error("Pass <url> <token> or start Codex-vs-Gemini-Live.py first to create gemini-ken/seat.json")
+        seat = json.loads(seat_file.read_text())
+        URL, TOKEN = seat["url"], seat["token"]
+    HEADERS = {
+        "Authorization": f"Bearer {TOKEN}",
+        "Content-Type": "application/json",
+    }
 
 
 def step(frames, *keys):
@@ -462,6 +484,7 @@ def post_action(epoch, steps):
 
 
 def main():
+    load_connection()
     last_round = 0
     busy_until_frame = 0
     current_label = ""
@@ -473,7 +496,7 @@ def main():
     selector = AdaptiveSelector()
     coach = CoachBridge(ROOT)
 
-    print(f"Adaptive Hybrid Gemini ST Ken (Coach + Fighter | real telemetry) connecting to {URL}...", flush=True)
+    print(f"Adaptive Hybrid Gemini ST Ken (Coach + Fighter | rematch={REMATCH_MODE}) connecting to {URL}...", flush=True)
 
     while True:
         try:
@@ -493,11 +516,18 @@ def main():
                     if phase == "complete":
                         if state.get("players"):
                             coach.observe(state, 0, None, False, selector, force=True)
-                        print(
-                            f"MATCH COMPLETE! Final score (P1-P2): {state.get('wins')} | round={rnd} frame={frame}",
-                            flush=True,
-                        )
-                        return
+                        if epoch != reported_complete_epoch:
+                            reported_complete_epoch = epoch
+                            print(
+                                f"MATCH COMPLETE! Final score (P1-P2): {state.get('wins')} | round={rnd} frame={frame}",
+                                flush=True,
+                            )
+                        if not REMATCH_MODE:
+                            return
+                        busy_until_frame = 0
+                        current_label = ""
+                        last_round = 0
+                        continue
 
                     if epoch == 0 or phase != "fighting":
                         if phase == "between_rounds" and state.get("players"):

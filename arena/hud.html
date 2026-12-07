@@ -92,6 +92,11 @@
   }
   .clock { font-size: 38px; font-weight: 900; color: var(--gold); line-height: 1; font-variant-numeric: tabular-nums; }
   .round-tag { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+  .series-tag {
+    font-size: 11px; font-weight: 800; color: var(--text); letter-spacing: 0.8px;
+    padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,0.08);
+    margin-top: 2px; white-space: nowrap;
+  }
 
   .radar-card, .coach-card, .feed-card {
     background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px;
@@ -158,6 +163,7 @@
     <div class="clock-box">
       <div class="clock" id="clock">99</div>
       <div class="round-tag" id="status">CONNECTING...</div>
+      <div class="series-tag" id="series">FT3 · 0 – 0</div>
     </div>
 
     <div class="fighter-head p2">
@@ -237,6 +243,12 @@ function updateCoach(side, data) {
 
 function render(pkt) {
   const s = pkt.state || {};
+  if (pkt.series) {
+    const sw = pkt.series.wins || [0, 0];
+    const ft = pkt.series.first_to || 3;
+    const champ = sw[0] >= ft ? ' · CODEX WINS SET!' : sw[1] >= ft ? ' · GEMINI WINS SET!' : '';
+    $('series').textContent = `FT${ft} · ${sw[0]} – ${sw[1]}${champ}`;
+  }
   if (pkt.coaches) {
     updateCoach(1, pkt.coaches.p1);
     updateCoach(2, pkt.coaches.p2);

@@ -196,6 +196,7 @@ def main():
     parser.add_argument("--provider", choices=["gemini", "openai", "heuristic"], default="heuristic")
     parser.add_argument("--model", default="")
     parser.add_argument("--interval", type=float, default=3.0, help="Seconds between coaching updates")
+    parser.add_argument("--rematch", action="store_true", help="Stay running across rematches in a First-to-N set")
     args = parser.parse_args()
 
     model = args.model or ("gemini-2.5-flash" if args.provider == "gemini" else "gpt-4o-mini")
@@ -220,7 +221,10 @@ def main():
             continue
         if feed.get("phase") == "complete":
             print(f"[{args.fighter.upper()} COACH] Match complete: wins={feed.get('wins')}", flush=True)
-            return
+            if not args.rematch:
+                return
+            last_mtime = mtime
+            continue
         now = time.monotonic()
         force = feed.get("phase") == "between_rounds"
         if not force and (now - last_call) < args.interval:

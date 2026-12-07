@@ -194,12 +194,13 @@ class RyuStrategy:
         return [(2, "down"), (2, "down forward"), (3, "forward hp"), (4, "down back")]
 
 
-def play(session, coach_folder=ROOT):
+def play(session, coach_folder=ROOT, rematch=False):
     observation = session / "state.json"
     mailbox = session / "p1-action.json"
     strategy = RyuStrategy()
     coach = CoachBridge(coach_folder)
     next_frame = 0
+    reported_complete_epoch = -1
     while True:
         time.sleep(0.016)
         if not observation.exists():
@@ -207,12 +208,18 @@ def play(session, coach_folder=ROOT):
         state = json.loads(observation.read_text())
         if state["phase"] == "complete":
             coach.observe(state, force=True)
-            print("Final score", *state["wins"], flush=True)
-            return
+            if state["epoch"] != reported_complete_epoch:
+                reported_complete_epoch = state["epoch"]
+                print("Final score", *state["wins"], flush=True)
+            if not rematch:
+                return
+            next_frame = 0
+            continue
         if state["phase"] == "between_rounds":
             coach.observe(state, force=True)
             continue
         if state["phase"] != "fighting":
+            next_frame = 0
             continue
         damage = strategy.observe_hit(state)
         coach.observe(state, close_damage=damage)
@@ -231,17 +238,27 @@ def play(session, coach_folder=ROOT):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("session", type=Path)
+    parser.add_argument("session", nargs="?", type=Path, default=None, help="Session directory (defaults to openai-ryu/seat.json)")
     parser.add_argument("--live-coach", action="store_true", help="Run a local tactical coach for this match")
+    parser.add_argument("--rematch", action="store_true", help="Stay running across rematches in a First-to-N set")
     args = parser.parse_args()
+    sess = args.session
+    if sess is None:
+        seat_file = ROOT / "seat.json"
+        if not seat_file.is_file():
+            parser.error("Pass <session> or start Codex-vs-Gemini-Live.py first to create openai-ryu/seat.json")
+        sess = Path(json.loads(seat_file.read_text())["session"])
     if args.live_coach:
-        folder = args.session / "ryu-coach"
+        folder = sess / "ryu-coach"
         folder.mkdir(exist_ok=True)
-        with subprocess.Popen([sys.executable, str(ROOT.parent / "arena" / "coach.py"),
-                               "--dir", str(folder), "--fighter", "ryu", "--provider", "heuristic"]) as coach:
+        cmd = [sys.executable, str(ROOT.parent / "arena" / "coach.py"),
+               "--dir", str(folder), "--fighter", "ryu", "--provider", "heuristic"]
+        if args.rematch:
+            cmd.append("--rematch")
+        with subprocess.Popen(cmd) as coach:
             try:
-                play(args.session, folder)
+                play(sess, folder, rematch=args.rematch)
             finally:
                 coach.terminate()
     else:
-        play(args.session)
+        play(sess, rematch=args.rematch)

@@ -1,2 +1,11 @@
 
 /arena/roms/
+__pycache__/
+*.pyc
+.DS_Store
+cfg/
+nvram/
+seat.json
+strategy.json
+coach_feed.json
+*.tmp

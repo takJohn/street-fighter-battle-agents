@@ -13,11 +13,27 @@ import arena
 
 session = Path(tempfile.mkdtemp(prefix="sf2-live-gemini-", dir="/tmp"))
 
+FIRST_TO = 3
+
+
 class Match(arena.Arena):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.series_wins = [0, 0]
+        self._scored_complete_epoch = -1
+
     def refresh(self):
         super().refresh()
         state = self.state
         number = state["epoch"]
+        if state.get("phase") == "complete" and number and number != self._scored_complete_epoch:
+            self._scored_complete_epoch = number
+            w = state.get("wins", [0, 0])
+            if w[0] > w[1]:
+                self.series_wins[0] += 1
+            elif w[1] > w[0]:
+                self.series_wins[1] += 1
+            print(f"Series score (FT{FIRST_TO}): Codex {self.series_wins[0]} - {self.series_wins[1]} Gemini", flush=True)
         if number and getattr(self, "published", None) != number:
             tmp = session / "state.tmp"
             tmp.write_text(json.dumps(state))
@@ -141,10 +157,11 @@ class Seats(arena.API):
                         match.refresh()
                         state = match.state.copy()
                     coaches = read_coach_strategies()
-                    sig = (state.get("epoch"), coaches.get("p1", {}).get("updated_unix"), coaches.get("p2", {}).get("updated_unix"))
+                    series = {"wins": list(getattr(match, "series_wins", [0, 0])), "first_to": FIRST_TO}
+                    sig = (state.get("epoch"), tuple(series["wins"]), coaches.get("p1", {}).get("updated_unix"), coaches.get("p2", {}).get("updated_unix"))
                     if sig != previous:
                         previous = sig
-                        packet = {"state": state, "coaches": coaches}
+                        packet = {"state": state, "coaches": coaches, "series": series}
                         self.wfile.write((json.dumps(packet) + "\n").encode())
                         self.wfile.flush()
                     time.sleep(0.03)
@@ -184,19 +201,52 @@ class Seats(arena.API):
         else:
             super().do_GET()
 
+def write_seat_files(port, p2_token):
+    root = Path(__file__).resolve().parent.parent
+    url = f"http://127.0.0.1:{port}"
+    hud = f"{url}/hud"
+    seats = [
+        (root / "gemini-ken" / "seat.json", {"url": url, "token": p2_token, "hud": hud, "first_to": FIRST_TO}),
+        (root / "openai-ryu" / "seat.json", {"session": str(session), "hud": hud, "first_to": FIRST_TO}),
+    ]
+    for path, payload in seats:
+        if path.parent.is_dir():
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(payload, indent=2))
+            tmp.replace(path)
+
+
 class Server(arena.ThreadingHTTPServer):
+    allow_reuse_address = True
+
     def serve_forever(self, *args, **kwargs):
+        write_seat_files(self.server_port, self.arena.tokens[1])
         print(f"Broadcast HUD: http://127.0.0.1:{self.server_port}/hud", flush=True)
-        print(f"Give Gemini this P2 link: http://127.0.0.1:{self.server_port}/gemini#{self.arena.tokens[1]}",flush=True)
-        print("Continuous play. Give Gemini the new link before selecting fighters. Both seats stream live state and can replace a plan on any frame.", flush=True)
+        print(f"Give Gemini this P2 link: http://127.0.0.1:{self.server_port}/gemini#{self.arena.tokens[1]}", flush=True)
+        print(f"Auto-connect files written: gemini-ken/seat.json & openai-ryu/seat.json (FT{FIRST_TO})", flush=True)
         print("Codex match directory:", session, flush=True)
         return super().serve_forever(*args, **kwargs)
 
+
 if __name__ == "__main__":
     arena.Arena, arena.API, arena.ThreadingHTTPServer = Match, Seats, Server
-    extra = sys.argv[1:]
+    raw_extra = sys.argv[1:]
+    extra = []
+    i = 0
+    while i < len(raw_extra):
+        if raw_extra[i] == "--first-to" and i + 1 < len(raw_extra):
+            FIRST_TO = max(1, int(raw_extra[i + 1]))
+            i += 2
+        elif raw_extra[i].startswith("--first-to="):
+            FIRST_TO = max(1, int(raw_extra[i].split("=", 1)[1]))
+            i += 1
+        else:
+            extra.append(raw_extra[i])
+            i += 1
     has_rom = any(a == "--rom" or a.startswith("--rom=") for a in extra)
+    has_port = any(a == "--port" or a.startswith("--port=") for a in extra)
     rom_args = [] if has_rom else ["--rom", str(Path.home()/"Downloads/ssf2t.zip")]
+    port_args = [] if has_port else ["--port", "8765"]
     sys.argv = [sys.argv[0], "--external", *rom_args, "--logs", str(base/"matches"),
-                "--port","0","--mode","live","--frames","240", *extra]
+                *port_args, "--mode", "live", "--frames", "240", *extra]
     arena.main()
