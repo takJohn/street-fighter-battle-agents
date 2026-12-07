@@ -136,6 +136,7 @@ class CoachBridge:
 class RyuStrategy:
     def __init__(self):
         self.round = None
+        self.attempted_anti_air = False
         self.last_fireball = None
         self.guard_frames = 0
         self.previous_hp = None
@@ -145,6 +146,8 @@ class RyuStrategy:
     def observe_hit(self, state):
         ryu, opponent = state["players"]
         gap = abs(ryu["x"] - opponent["x"])
+        if self.round != state["round"] or opponent["y"] <= 40:
+            self.attempted_anti_air = False
         if self.round != state["round"]:
             self.round = state["round"]
             self.last_fireball = None
@@ -184,6 +187,9 @@ class RyuStrategy:
                 return "Dizzy fierce combo", grounded_combo("hp")
             return "Approach dizzy opponent", [(4, "forward")]
         if opponent["y"] > ryu["y"] + 12 and gap < 85:
+            if self.attempted_anti_air or ryu["y"] != 40:
+                return "Guard jump-in", [(4, "back")]
+            self.attempted_anti_air = True
             return "Anti-air uppercut", [(2, "forward"), (2, "down"), (4, "down forward hp"), (8, "back")]
         if state["frame"] < self.block_until and gap <= 85:
             return "Guard close pressure", [(min(4, self.block_until - state["frame"]), "down back")]
