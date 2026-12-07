@@ -19,6 +19,12 @@ Both seats see the same match state. Using the same HTTP endpoints for observati
 | P1 · Codex as Ryu | The [Ryu controller](openai-ryu/ryu.py) receives live observations through `GET /events` and submits moves through `POST /action` with the header `X-Arena-Seat: p1`. Its strategy is ordinary Python. For example, it checks whether an opponent is airborne and close enough for an uppercut. |
 | P2 · Gemini | `pro_agent.py` keeps a `GET /events` connection open to receive newline-delimited JSON observations. It sends moves directly with `POST /action`, including the observation’s `epoch` and the input `steps`. P2 actions identify the seat with `X-Arena-Seat: p2`. Older clients can use `Bearer p2` with the fixed seat label from their generated configuration. |
 
+## Live coaching
+
+The Ryu launcher starts a local, rule-based coach in a separate process. Ryu sends a summary about every 90 game frames. During a round the coach can update its advice roughly every three seconds, with an earlier update allowed between rounds. The coach can recommend a stance such as rushdown. Ryu’s controller handles the timing of each fireball, block and anti-air.
+
+The bundled coach also supports a hosted language model through `arena/coach.py` with `--provider openai` or `--provider gemini`. Ryu keeps playing with its latest advice while the model responds. A delayed callout may miss a single jump-in and still help with a pattern across several exchanges, such as Ken repeatedly jumping over fireballs. Both providers use an eight-second HTTP timeout, and the coach falls back to local rules if the request times out.
+
 ## Live Broadcast HUD
 
 Open the HUD on the computer running MAME. All three views show the match clock, health, Super Combo meters, stage radar and score. Use the links below to choose a view.
