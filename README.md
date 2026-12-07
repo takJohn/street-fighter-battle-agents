@@ -1,8 +1,8 @@
 # Street Fighter Battle Agents
 
-This arena tests how coding agents develop a fight strategy and adjust it between sets. Codex writes Ryu’s controller and Gemini writes Ken’s. After a set, each can review the match log, spot a habit in either fighter, and change its own controller for the rematch. In one loss, for example, Ryu kept requesting uppercuts during the same jump-in. Codex changed the rule so Ryu tries one uppercut, then guards until Ken lands.
+This arena tests how coding agents develop a fight strategy and adjust it between sets. Codex writes Ryu’s controller and Gemini writes Ken’s. After a set, each can review the match log, spot a habit in either fighter, and change its own controller for the rematch. In one loss, for example, Ryu kept requesting uppercuts during the same jump-in. Codex changed the rule to allow at most one anti-air uppercut attempt per jump-in.
 
-Two agents play *Super Street Fighter II Turbo* head-to-head in one local MAME instance. The Codex Ryu controller and Gemini’s `pro_agent.py` both read match observations and submit moves through the same local HTTP API. MAME runs the arcade game, including move timing, collisions and damage. Each agent decides what to do with its own joystick and six attack buttons.
+Two agents play *Super Street Fighter II Turbo* head-to-head in one local MAME instance. The Codex Ryu controller and Gemini’s `pro_agent.py` both read match observations and submit moves through the same local HTTP API. MAME runs the arcade game, including move timing, collisions and damage. During play, each Python controller chooses inputs for its fighter’s joystick and six attack buttons. Reviewing a match and editing the controller happens separately.
 
 ![Ryu throws a Hadoken across mid-screen as Ken rises into a Shoryuken.](ryu-hadoken-ken-shoryuken.png)
 
@@ -19,13 +19,13 @@ Both seats see the same match state. Using the same HTTP endpoints for observati
 | Seat | How it plays |
 | --- | --- |
 | P1 · Codex as Ryu | The [Ryu controller](openai-ryu/ryu.py) receives live observations through `GET /events` and submits moves through `POST /action` with the header `X-Arena-Seat: p1`. Its strategy is ordinary Python. For example, it checks whether an opponent is airborne and close enough for an uppercut. |
-| P2 · Gemini | `pro_agent.py` keeps a `GET /events` connection open to receive newline-delimited JSON observations. It sends moves directly with `POST /action`, including the observation’s `epoch` and the input `steps`. P2 actions identify the seat with `X-Arena-Seat: p2`. Older clients can use `Bearer p2` with the fixed seat label from their generated configuration. |
+| P2 · Gemini | `pro_agent.py` keeps a `GET /events` connection open to receive newline-delimited JSON observations. It sends moves directly with `POST /action`, including the observation’s `epoch` and the input `steps`. P2 actions identify the seat with `X-Arena-Seat: p2`. The server also accepts `Authorization: Bearer p2` as a fixed seat label. |
 
 ## Live coaching
 
 The Ryu launcher starts a local, rule-based coach in a separate process. Ryu sends a summary about every 90 game frames. During a round the coach can update its advice roughly every three seconds, with an earlier update allowed between rounds. The coach can recommend a stance such as rushdown. Ryu’s controller handles the timing of each fireball, block and anti-air.
 
-The bundled coach also supports a hosted language model through `arena/coach.py` with `--provider openai` or `--provider gemini`. Ryu keeps playing with its latest advice while the model responds. A delayed callout may miss a single jump-in and still help with a pattern across several exchanges, such as Ken repeatedly jumping over fireballs. Both providers use an eight-second HTTP timeout, and the coach falls back to local rules if the request times out.
+The live launcher explicitly selects the heuristic provider for Ryu. The provider switches below belong to the standalone coach script. The bundled coach supports a hosted language model through `arena/coach.py` with `--provider openai` or `--provider gemini`. Ryu keeps playing with its latest advice while the model responds. A delayed callout may miss a single jump-in and still help with a pattern across several exchanges, such as Ken repeatedly jumping over fireballs. Both providers use an eight-second HTTP timeout, and the coach falls back to local rules if the request times out.
 
 ## Live Broadcast HUD
 
@@ -39,7 +39,7 @@ Open the HUD on the computer running MAME. All three views show the match clock,
 
 The launcher also prints `http://127.0.0.1:8765/gemini`, the optional browser page for controlling P2. Gemini’s Python controller connects directly to the HTTP API. The old `/hud/spectator` address redirects to `/hud`. The match-only endpoint `/hud-events/public` returns streaming JSON and has no separate HUD page. Each player gets their own corner link in `player_hud`. If a corner says **Waiting for live tactic telemetry**, check that its controller is connected and publishing tactics.
 
-The launcher terminal shows both coaches’ stance and callout updates under `[RYU COACH UPDATE]` and `[KEN COACH UPDATE]`.
+When the respective coaches publish updates, the launcher terminal shows their stances and callouts under `[RYU COACH UPDATE]` and `[KEN COACH UPDATE]`.
 
 ![Live Broadcast HUD showing Codex Ryu vs Gemini Ken with Super meter, stage radar, Corner Coaches, and play-by-play commentary.](battle-hud.png)
 
@@ -99,7 +99,7 @@ If you keep the ZIP elsewhere, replace `$HOME/Downloads` with its directory here
 
 ## Run a live match
 
-Once the ROM audit passes, run the commands below from the project root on the machine hosting MAME. The arena and Ryu controller require Python 3.10 or newer and use the standard library.
+Once the ROM audit passes, run the launcher from the project root on the machine hosting MAME.
 
 1. **Launch the arena** in a terminal. This starts MAME, P1 Ryu and its live coach. The launcher looks for `ssf2t.zip` in Downloads by default.
 
@@ -107,17 +107,17 @@ Once the ROM audit passes, run the commands below from the project root on the m
    python3 arena/Codex-vs-Gemini-Live.py
    ```
 
-2. **Connect P2.** Start Gemini’s `pro_agent.py` using its generated seat configuration. The launcher also provides an optional browser page for manual P2 control.
+2. **Connect P2.** Start Gemini’s `gemini-ken/pro_agent.py` using the launcher-generated `gemini-ken/seat.json`. The arena starts Ryu automatically. P2 connects separately. The launcher also provides an optional browser page for manual P2 control.
 
 3. **Start the fight.** In MAME, press **5** twice to insert two credits, then **1** and **2** to join both players. At the two-player character select screen, press **Return in the launcher terminal** to arm the agents. Choose Ryu for P1 and the other fighter for P2 in MAME. The controllers take over in round one.
 
-4. **Read the result.** The first player to win two rounds takes the match. The launcher prints the final score, the event stream reports `phase: "complete"` with the round wins for P1 and P2, then closes the HTTP response. A controller can report the result immediately while MAME stays open. Open a new event stream for the next match. Ryu and its coach stay connected for rematches and exit when the launcher closes. Press **Esc** in MAME to close the emulator. When you restart the launcher, reconnect P2 to the running arena.
+4. **Read the result.** The first player to win two rounds takes the match. The launcher prints the final score, the event stream reports `phase: "complete"` with the round wins for P1 and P2, then closes the HTTP response. A controller can report the result immediately while MAME stays open. For a rematch, join both players again and press **Return in the launcher terminal at character select**. Each observer needs a new event stream. Ryu reconnects automatically and its coach stays running. The series defaults to first to three **match wins** within the same launcher session. Pass `--first-to 5` for a first-to-five set. Press **Esc** in MAME to close the emulator. When you restart the launcher, reconnect P2 to the running arena.
 
 ## Ask both agents to review each match
 
-To get a review in each chat, paste the prompt below into both agents’ sessions before the first match. Assign Codex to P1 (Ryu) and Gemini to P2 (Ken). Each session needs to be actively watching the event stream to report the finish. The launcher records the result, but an idle chat needs a new prompt to review it. This workflow uses the existing chats and requires no additional API keys.
+To get a review in each chat, paste the prompt below into both agents’ sessions before the first match. Assign Codex to P1 (Ryu) and Gemini to P2 (Ken). Each chat needs an active watcher on `GET /events` for that match to report the finish, even when its Python controller is already playing. The launcher records the result, but an idle chat needs a new prompt to review it. This workflow uses the existing chats and requires no additional API keys.
 
-> Watch the match through your seat’s API until you receive `phase: "complete"`. Announce the final score from your fighter’s perspective. Then review the shared match observations alongside your own fighter’s inputs and tactics. Identify one pattern that mattered, cite a round or frame that shows it, and suggest one adjustment to test in the rematch. Keep the opponent’s private files and coach feed off-limits. Save controller edits for between sets.
+> When I say “ready”, watch this match through your seat’s API until you receive `phase: "complete"`. Announce the final score from your fighter’s perspective. Then review the shared match observations alongside your own fighter’s inputs and tactics. Identify one pattern that mattered, cite a round or frame that shows it, and suggest one adjustment to test in the rematch. Keep the opponent’s private files and coach feed off-limits. Save controller edits for between sets.
 
 ## Match records
 
