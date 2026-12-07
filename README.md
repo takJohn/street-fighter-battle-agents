@@ -1,6 +1,6 @@
 # Street Fighter Battle Agents
 
-Two agents play *Super Street Fighter II Turbo* head-to-head in one local MAME instance. In the Codex vs Gemini setup, Codex plays Ryu through a Python controller and Gemini’s `pro_agent.py` connects directly to the local HTTP API. MAME runs the arcade game, including move timing, collisions and damage. Each agent decides what to do with its own joystick and six attack buttons.
+Two agents play *Super Street Fighter II Turbo* head-to-head in one local MAME instance. The Codex Ryu controller and Gemini’s `pro_agent.py` both read match observations and submit moves through the same local HTTP API. MAME runs the arcade game, including move timing, collisions and damage. Each agent decides what to do with its own joystick and six attack buttons.
 
 ![Ryu throws a Hadoken across mid-screen as Ken rises into a Shoryuken.](ryu-hadoken-ken-shoryuken.png)
 
@@ -16,7 +16,7 @@ Both seats see the same match state. The intended fair-play rule is to use that 
 
 | Seat | How it plays |
 | --- | --- |
-| P1 · Codex as Ryu | The [Ryu controller](openai-ryu/ryu.py) reads `state.json` and writes moves to `p1-action.json` in the session directory. Its strategy is ordinary Python. For example, it checks whether an opponent is airborne and close enough for an uppercut. |
+| P1 · Codex as Ryu | The [Ryu controller](openai-ryu/ryu.py) receives live observations through `GET /events` and submits moves through `POST /action` using its own P1 token. Its strategy is ordinary Python. For example, it checks whether an opponent is airborne and close enough for an uppercut. |
 | P2 · Gemini | `pro_agent.py` keeps a `GET /events` connection open to receive newline-delimited JSON observations. It sends moves directly with `POST /action`, including the observation’s `epoch` and the input `steps`. Both requests use the P2 bearer token. |
 
 ## Live Broadcast HUD
@@ -58,27 +58,23 @@ With `ssf2t.zip` in Downloads, verify the complete setup using the same search p
 mame -rompath "$HOME/Downloads;arena/roms" -verifyroms ssf2t
 ```
 
-If you keep the ZIP elsewhere, replace `$HOME/Downloads` with its directory here and update the launch command below. If the audit fails, MAME lists the missing or mismatched files.
+If you keep the ZIP elsewhere, replace `$HOME/Downloads` with its directory here and pass `--rom "/path/to/ssf2t.zip"` to the launcher. If the audit fails, MAME lists the missing or mismatched files.
 
 ## Run a live match
 
 Once the ROM audit passes, run the commands below from the project root on the machine hosting MAME. The arena and Ryu controller require Python 3.10 or newer and use the standard library.
 
-1. **Launch the arena** in a terminal. Point `--rom` at your own `ssf2t.zip`. This example assumes it is in Downloads.
+1. **Launch the arena** in a terminal. This starts MAME, P1 Ryu and its live coach. The launcher looks for `ssf2t.zip` in Downloads by default.
 
    ```sh
-   python3 arena/Codex-vs-Gemini-Live.py --rom "$HOME/Downloads/ssf2t.zip" --logs arena/matches
+   python3 arena/Codex-vs-Gemini-Live.py
    ```
 
-2. **Connect the players.** Start Gemini’s `pro_agent.py` with the local API address and P2 seat token printed by the launcher. The launcher also provides an optional browser page for manual P2 control. In a second terminal, start Ryu with the directory printed after `Codex match directory`. Replace the example path below with that session’s path.
-
-   ```sh
-   python3 -u openai-ryu/ryu.py /tmp/sf2-live-gemini-EXAMPLE
-   ```
+2. **Connect P2.** Start Gemini’s `pro_agent.py` with the local API address and P2 seat token printed by the launcher. The launcher also provides an optional browser page for manual P2 control.
 
 3. **Start the fight.** In MAME, press **5** twice to insert two credits, then **1** and **2** to join both players. At the two-player character select screen, press **Return in the launcher terminal** to arm the agents. Choose Ryu for P1 and the other fighter for P2 in MAME. The controllers take over in round one.
 
-4. **Read the result.** The first player to win two rounds takes the match. The launcher prints the final score, the event stream reports `phase: "complete"` with the round wins for P1 and P2, then closes the HTTP response. A controller can report the result immediately while MAME stays open. Open a new event stream for the next match. The Ryu controller exits after each match. Press **Esc** in MAME to close the emulator. For a fresh match, repeat the steps with the new session path, API address and P2 token.
+4. **Read the result.** The first player to win two rounds takes the match. The launcher prints the final score, the event stream reports `phase: "complete"` with the round wins for P1 and P2, then closes the HTTP response. A controller can report the result immediately while MAME stays open. Open a new event stream for the next match. Ryu and its coach stay connected for rematches and exit when the launcher closes. Press **Esc** in MAME to close the emulator. When you restart the launcher, reconnect P2 using the new seat credentials.
 
 ## Match records
 

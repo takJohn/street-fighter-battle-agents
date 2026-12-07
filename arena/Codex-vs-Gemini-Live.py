@@ -1,14 +1,14 @@
-"""Launch the installed arena with one local-file seat and a browser seat."""
+"""Launch the installed arena with two authenticated HTTP seats."""
 import json
 import time
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-base = Path.home() / "Documents/ChatGPT/Street Fighter Battle Agents/arena"
-bundled = Path(__file__).resolve().parent / "arena"
-sys.path.insert(0, str(bundled if (bundled / "arena.py").is_file() else base))
+base = Path(__file__).resolve().parent
+sys.path.insert(0, str(base))
 import arena
 
 session = Path(tempfile.mkdtemp(prefix="sf2-live-gemini-", dir="/tmp"))
@@ -34,29 +34,6 @@ class Match(arena.Arena):
             elif w[1] > w[0]:
                 self.series_wins[1] += 1
             print(f"Series score (FT{FIRST_TO}): Codex {self.series_wins[0]} - {self.series_wins[1]} Gemini", flush=True)
-        if number and getattr(self, "published", None) != number:
-            tmp = session / "state.tmp"
-            tmp.write_text(json.dumps(state))
-            tmp.replace(session / "state.json")
-            self.published = number
-        # A single stable mailbox permits a replacement against an older observed frame.
-        move = session / "p1-action.json"
-        if move.is_file() and not (session / "p1-processing.json").exists():
-            claimed = session / "p1-processing.json"
-            move.replace(claimed)
-            try:
-                data = json.loads(claimed.read_text())
-                if not isinstance(data, dict) or type(data.get("epoch")) is not int:
-                    raise ValueError("expected integer epoch and steps")
-                seq = self.submit(0, data)
-                receipt = {"received": True, "command_id": seq}
-            except (ValueError, arena.Conflict) as err:
-                receipt = {"received": False, "error": str(err)}
-            finally:
-                claimed.unlink(missing_ok=True)
-            tmp = session / "receipt.tmp"
-            tmp.write_text(json.dumps(receipt))
-            tmp.replace(session / "p1-receipt.json")
 
 PAGE = b"""<!doctype html><meta charset="utf-8"><title>Gemini | Player 2</title>
 <h1>Gemini &middot; Player 2</h1><h2 id="outcome" role="alert"></h2><p id="status">Connecting</p>
@@ -226,13 +203,13 @@ class Seats(arena.API):
         else:
             super().do_GET()
 
-def write_seat_files(port, p2_token):
+def write_seat_files(port, p1_token, p2_token):
     root = Path(__file__).resolve().parent.parent
     url = f"http://127.0.0.1:{port}"
     hud = f"{url}/hud"
     seats = [
         (root / "gemini-ken" / "seat.json", {"url": url, "token": p2_token, "hud": hud, "player_hud": f"{hud}/p2", "first_to": FIRST_TO}),
-        (root / "openai-ryu" / "seat.json", {"session": str(session), "hud": hud, "player_hud": f"{hud}/p1", "first_to": FIRST_TO}),
+        (root / "openai-ryu" / "seat.json", {"url": url, "token": p1_token, "session": str(session), "hud": hud, "player_hud": f"{hud}/p1", "first_to": FIRST_TO}),
     ]
     for path, payload in seats:
         if path.parent.is_dir():
@@ -241,16 +218,23 @@ def write_seat_files(port, p2_token):
             tmp.replace(path)
 
 
+def start_ryu(server):
+    write_seat_files(server.server_port, *server.arena.tokens)
+    script = base.parent / "openai-ryu" / "ryu.py"
+    return subprocess.Popen(
+        [sys.executable, "-u", str(script), str(session), "--live-coach", "--rematch"],
+        stdin=subprocess.DEVNULL,
+    )
+
+
 class Server(arena.ThreadingHTTPServer):
     allow_reuse_address = True
 
     def serve_forever(self, *args, **kwargs):
-        write_seat_files(self.server_port, self.arena.tokens[1])
         print(f"Spectator HUD: http://127.0.0.1:{self.server_port}/hud", flush=True)
         print(f"P1 Codex HUD:  http://127.0.0.1:{self.server_port}/hud/p1", flush=True)
         print(f"P2 Gemini HUD: http://127.0.0.1:{self.server_port}/hud/p2", flush=True)
         print(f"Give Gemini this P2 link: http://127.0.0.1:{self.server_port}/gemini#{self.arena.tokens[1]}", flush=True)
-        print(f"Auto-connect files written: gemini-ken/seat.json & openai-ryu/seat.json (FT{FIRST_TO})", flush=True)
         print("Codex match directory:", session, flush=True)
         return super().serve_forever(*args, **kwargs)
 
@@ -276,4 +260,4 @@ if __name__ == "__main__":
     port_args = [] if has_port else ["--port", "8765"]
     sys.argv = [sys.argv[0], "--external", *rom_args, "--logs", str(base/"matches"),
                 *port_args, "--mode", "live", "--frames", "240", *extra]
-    arena.main()
+    arena.main(start_player=start_ryu)

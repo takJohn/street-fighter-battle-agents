@@ -251,7 +251,7 @@ class API(BaseHTTPRequestHandler):
     do_GET = do_POST = dispatch
 
 
-def main():
+def main(start_player=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rom", type=Path, default=DEFAULT_ROM)
     parser.add_argument("--mame", default=shutil.which("mame") or "/opt/homebrew/bin/mame")
@@ -291,6 +291,8 @@ def main():
                                     "-autoboot_script",str(ROOT/"arena.lua")], env=env,cwd=d)
             bots = []
             try:
+                if start_player is not None:
+                    bots.append(start_player(http))
                 for p,token in enumerate(arena.tokens,1):
                     if args.external:
                         print(f"P{p} seat token: {token}",flush=True)

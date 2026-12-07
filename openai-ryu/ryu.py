@@ -1,11 +1,15 @@
-"""Play Super Turbo Ryu on P1 through the live launcher's session directory."""
+"""Play Super Turbo Ryu on P1 through the arena HTTP API."""
 import argparse
 import json
 import random
+import signal
 import subprocess
 import sys
 import time
+from http.client import HTTPException
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 
 ROOT = Path(__file__).resolve().parent
@@ -221,23 +225,33 @@ class RyuStrategy:
         return "Hadoken", [(2, "down"), (2, "down forward"), (3, "forward hp"), (4, "down back")]
 
 
-def play(session, coach_folder=ROOT, rematch=False):
-    observation = session / "state.json"
-    mailbox = session / "p1-action.json"
+def events(url, headers):
+    previous = None
+    while True:
+        try:
+            with urlopen(Request(url + "/events", headers=headers), timeout=10) as stream:
+                for line in stream:
+                    state = json.loads(line)
+                    if state["epoch"] != previous:
+                        previous = state["epoch"]
+                        yield state
+        except HTTPError:
+            raise
+        except (URLError, TimeoutError, ConnectionError, HTTPException):
+            pass
+        time.sleep(0.25)
+
+
+def play(seat, coach_folder=ROOT, rematch=False):
+    url = seat["url"]
+    headers = {"Authorization": "Bearer " + seat["token"], "Content-Type": "application/json"}
     strategy = RyuStrategy()
     coach = CoachBridge(coach_folder)
     next_frame = 0
-    reported_complete_epoch = -1
-    while True:
-        time.sleep(0.016)
-        if not observation.exists():
-            continue
-        state = json.loads(observation.read_text())
+    for state in events(url, headers):
         if state["phase"] == "complete":
             coach.observe(state, force=True)
-            if state["epoch"] != reported_complete_epoch:
-                reported_complete_epoch = state["epoch"]
-                print("Final score", *state["wins"], flush=True)
+            print("Final score", *state["wins"], flush=True)
             if not rematch:
                 return
             next_frame = 0
@@ -253,13 +267,22 @@ def play(session, coach_folder=ROOT, rematch=False):
         coach_strat = coach.poll_strategy()
         if damage:
             next_frame = state["frame"]
-        if state["frame"] < next_frame or mailbox.exists():
+        if state["frame"] < next_frame:
             continue
         name, move = strategy.choose_tactic(state, coach_strat)
         steps = [dict(frames=count, keys=keys.split()) for count, keys in move]
-        packet = session / "ryu.tmp"
-        packet.write_text(json.dumps(dict(epoch=state["epoch"], steps=steps)))
-        packet.replace(mailbox)
+        payload = json.dumps({"epoch": state["epoch"], "steps": steps}).encode()
+        try:
+            with urlopen(Request(url + "/action", data=payload, headers=headers), timeout=3):
+                pass
+        except HTTPError as err:
+            if err.code != 409:
+                raise
+            continue
+        except (URLError, TimeoutError, ConnectionError, HTTPException):
+            # Delivery is uncertain. Never replay an old move.
+            next_frame = state["frame"] + sum(count for count, _ in move)
+            continue
         coach.record_tactic(name)
         next_frame = state["frame"] + sum(count for count, _ in move)
 
@@ -270,12 +293,15 @@ if __name__ == "__main__":
     parser.add_argument("--live-coach", action="store_true", help="Run a local tactical coach for this match")
     parser.add_argument("--rematch", action="store_true", help="Stay running across rematches in a First-to-N set")
     args = parser.parse_args()
-    sess = args.session
-    if sess is None:
-        seat_file = ROOT / "seat.json"
-        if not seat_file.is_file():
-            parser.error("Pass <session> or start Codex-vs-Gemini-Live.py first to create openai-ryu/seat.json")
-        sess = Path(json.loads(seat_file.read_text())["session"])
+    try:
+        seat = json.loads((ROOT / "seat.json").read_text())
+        sess = Path(seat["session"])
+        if not seat.get("url") or not seat.get("token"):
+            parser.error("Restart the arena launcher to generate HTTP seat credentials")
+    except (OSError, ValueError, KeyError) as err:
+        parser.error(f"Start the arena launcher to generate the P1 seat file ({err})")
+    if args.session is not None and args.session.resolve() != sess.resolve():
+        parser.error("The session directory does not match the current P1 seat")
     if args.live_coach:
         folder = sess / "ryu-coach"
         folder.mkdir(exist_ok=True)
@@ -283,10 +309,12 @@ if __name__ == "__main__":
                "--dir", str(folder), "--fighter", "ryu", "--provider", "heuristic"]
         if args.rematch:
             cmd.append("--rematch")
+        # Let launcher shutdown run the coach cleanup below.
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
         with subprocess.Popen(cmd) as coach:
             try:
-                play(sess, folder, rematch=args.rematch)
+                play(seat, folder, rematch=args.rematch)
             finally:
                 coach.terminate()
     else:
-        play(sess, rematch=args.rematch)
+        play(seat, rematch=args.rematch)
