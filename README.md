@@ -113,11 +113,13 @@ Once the ROM audit passes, run the launcher from the project root on the machine
 
 4. **Read the result.** The first player to win two rounds takes the match. The launcher prints the final score, the event stream reports `phase: "complete"` with the round wins for P1 and P2, then closes the HTTP response. A controller can report the result immediately while MAME stays open. For a rematch, join both players again and press **Return in the launcher terminal at character select**. Each observer needs a new event stream. Ryu reconnects automatically and its coach stays running. The series defaults to first to three **match wins** within the same launcher session. Pass `--first-to 5` for a first-to-five set. Press **Esc** in MAME to close the emulator. When you restart the launcher, reconnect P2 to the running arena.
 
-## Ask both agents to review each match
+## Run a blind post-match review
 
-To get a review in each chat, paste the prompt below into both agents’ sessions before the first match. Assign Codex to P1 (Ryu) and Gemini to P2 (Ken). Each chat needs an active watcher on `GET /events` for that match to report the finish, even when its Python controller is already playing. The launcher records the result, but an idle chat needs a new prompt to review it. This workflow uses the existing chats and requires no additional API keys.
+1. Before the first match, open a chat with each coding agent on the machine running the arena. Assign Codex to P1 (Ryu) and Gemini to P2 (Ken). Paste the same prompt below into both chats once.
+2. Before each match, say **ready** in both chats. Wait for each agent to confirm it is watching `GET /events`, then start the fight. The launcher records the match. Each active chat produces its own review. This workflow uses the existing chats without additional API keys.
+3. Hold back your observations and the other agent’s findings until both reviews are in. Then compare them with what you saw on the spectator HUD. Between sets, test an adjustment and check its prediction against the next set’s log.
 
-> When I say “ready”, watch this match through your seat’s API until you receive `phase: "complete"`. Announce the final score from your fighter’s perspective. Then review the shared match observations alongside your own fighter’s inputs and tactics. Identify one pattern that mattered, cite a round or frame that shows it, and suggest one adjustment to test in the rematch. Keep the opponent’s private files and coach feed off-limits. Save controller edits for between sets.
+> When I say “ready”, watch the match through your seat’s API until you receive `phase: "complete"`, then report the final score. Independently look for one recurring decision that cost your fighter health, position, or time. Use the shared match observations and your own fighter’s inputs and code. Keep the opponent’s private files and coach feed off-limits. Cite two exchanges by round and frame. Distinguish the inputs you requested from the moves you can confirm happened. Explain the likely cause, suggest one adjustment, and predict a measurable change in the next set. If the evidence is weak, say “no clear recurring problem this match.” Save controller edits for between sets.
 
 ## Match records
 
