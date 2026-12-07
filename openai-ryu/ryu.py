@@ -187,6 +187,11 @@ class RyuStrategy:
             return "Anti-air uppercut", [(2, "forward"), (2, "down"), (4, "down forward hp"), (8, "back")]
         if state["frame"] < self.block_until and gap <= 85:
             return "Guard close pressure", [(min(4, self.block_until - state["frame"]), "down back")]
+        # Leave room to finish both quarter-circles before the projectile arrives.
+        if (ryu.get("super_ready") and fb_dist is not None and fb_dist >= 90
+                and ryu["y"] == 40 and ryu["action_state"][0] in (0, 2, 6)
+                and ryu["health"] < opponent["health"]):
+            return "Counter fireball with super", super_hadouken()
         # At long range, check again after a short guard. Even rushdown
         # should respect an approaching fireball once it is too close to jump.
         if gap >= 90 and fb_dist is not None and fb_dist <= 95:
@@ -199,6 +204,16 @@ class RyuStrategy:
             return "Close punch combo", grounded_combo("mp")
         if gap <= 65:
             return "Low kick combo", grounded_combo("mk")
+
+        # A timeout awards the round to the health leader. Use the remaining
+        # time to close the gap, even if the coach has called for a turtle.
+        if ryu["health"] < opponent["health"] and state.get("clock", 99) <= 30:
+            if (state["clock"] > 10 and gap >= 150 and
+                    (self.last_fireball is None or state["frame"] - self.last_fireball >= 60)):
+                self.last_fireball = state["frame"]
+                self.guard_frames = 30
+                return "Pressure Hadoken", [(2, "down"), (2, "down forward"), (3, "forward hp")]
+            return "Close gap before timeout", [(4, "forward")]
 
         ahead = ryu["health"] > opponent["health"]
         # Recheck frequently during guard so a jump-in can take priority.
