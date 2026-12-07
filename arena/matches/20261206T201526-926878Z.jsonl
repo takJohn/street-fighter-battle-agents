@@ -1,0 +1,2 @@
+{"event": "start", "utc": 1796588126.933981, "rom": "sf2.zip", "mode": "live", "frames": 240, "seconds": 10}
+{"event": "interrupted", "utc": 1796588247.5697432, "state": {"epoch": 0, "phase": "setup"}}

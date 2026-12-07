@@ -1,0 +1,27 @@
+ST Ken Arcade Mode Trainer v4 loaded!
+[R01] WIN  | Ken= 55 CPU=  0 t=50 | Rounds 1W-0L | Stages=0
+[R02] WIN  | Ken=100 CPU=  0 t=66 | Rounds 2W-0L | Stages=1 *** STAGE 1 CLEARED! ***
+[R03] LOSS | Ken=  0 CPU= 79 t=52 | Rounds 2W-1L | Stages=1
+[R04] LOSS | Ken=  0 CPU=111 t=69 | Rounds 2W-2L | Stages=1 (match lost, continuing)
+[R05] LOSS | Ken=  0 CPU= 80 t=46 | Rounds 2W-3L | Stages=1
+[R06] LOSS | Ken=  0 CPU= 64 t=51 | Rounds 2W-4L | Stages=1 (match lost, continuing)
+[R07] LOSS | Ken=  0 CPU=140 t=76 | Rounds 2W-5L | Stages=1
+[R08] LOSS | Ken=  0 CPU= 36 t=41 | Rounds 2W-6L | Stages=1 (match lost, continuing)
+[R09] LOSS | Ken=  0 CPU= 30 t=49 | Rounds 2W-7L | Stages=1
+[R10] LOSS | Ken=  0 CPU= 82 t=43 | Rounds 2W-8L | Stages=1 (match lost, continuing)
+[R11] LOSS | Ken=  0 CPU=126 t=72 | Rounds 2W-9L | Stages=1
+[R12] LOSS | Ken=  0 CPU=141 t=79 | Rounds 2W-10L | Stages=1 (match lost, continuing)
+=== ARCADE TRAINING SUMMARY (12 rounds) ===
+  POST-BLOCK STEP -> FB    uses= 23 dealt=  68 taken=  59 net=  +9
+  BLK -> cr.LK -> MP DP    uses= 30 dealt=  27 taken= 267 net=-240
+  BLK -> STEP -> HP FB     uses=253 dealt= 186 taken= 210 net= -24
+  POST-BLOCK MP DP         uses=  4 dealt=   0 taken=   0 net=  +0
+  INSTANT THROW -> BLK     uses= 15 dealt=   0 taken= 115 net=-115
+  BLK -> cr.MK xx FB       uses= 64 dealt= 132 taken= 177 net= -45
+  ANTI-AIR MP DP           uses= 71 dealt= 146 taken= 274 net=-128
+  BLK -> REVERSAL MP DP    uses= 21 dealt=  16 taken=  31 net= -15
+  POST-BLOCK cr.MK FB      uses= 10 dealt=  19 taken=  47 net= -28
+  cr.MK xx HADOUKEN        uses= 44 dealt=  36 taken= 173 net=-137
+  BLK -> LP HADOUKEN       uses=104 dealt= 121 taken=  95 net= +26
+  BLK -> MAX SWEEP         uses= 48 dealt=  88 taken= 125 net= -37
+Average speed: 1571.27% (484 seconds)

@@ -1,0 +1,156 @@
+"""Launch the installed arena with one local-file seat and a browser seat."""
+import json
+import time
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+
+base = Path.home() / "Documents/ChatGPT/Street Fighter Battle Agents/arena"
+bundled = Path(__file__).resolve().parent / "arena"
+sys.path.insert(0, str(bundled if (bundled / "arena.py").is_file() else base))
+import arena
+
+session = Path(tempfile.mkdtemp(prefix="sf2-live-gemini-", dir="/tmp"))
+
+class Match(arena.Arena):
+    def refresh(self):
+        super().refresh()
+        state = self.state
+        number = state["epoch"]
+        if number and getattr(self, "published", None) != number:
+            tmp = session / "state.tmp"
+            tmp.write_text(json.dumps(state))
+            tmp.replace(session / "state.json")
+            self.published = number
+        # A single stable mailbox permits a replacement against an older observed frame.
+        move = session / "p1-action.json"
+        if move.is_file() and not (session / "p1-processing.json").exists():
+            claimed = session / "p1-processing.json"
+            move.replace(claimed)
+            try:
+                data = json.loads(claimed.read_text())
+                if not isinstance(data, dict) or type(data.get("epoch")) is not int:
+                    raise ValueError("expected integer epoch and steps")
+                seq = self.submit(0, data)
+                receipt = {"received": True, "command_id": seq}
+            except (ValueError, arena.Conflict) as err:
+                receipt = {"received": False, "error": str(err)}
+            finally:
+                claimed.unlink(missing_ok=True)
+            tmp = session / "receipt.tmp"
+            tmp.write_text(json.dumps(receipt))
+            tmp.replace(session / "p1-receipt.json")
+
+PAGE = b"""<!doctype html><meta charset="utf-8"><title>Gemini | Player 2</title>
+<h1>Gemini &middot; Player 2</h1><h2 id="outcome" role="alert"></h2><p id="status">Connecting</p>
+<pre id="state"></pre><div id="moves"></div><p id="receipt"></p><label>Frame sequence (JSON) <textarea id="plan" rows="3" cols="54">[{"frames":30,"keys":["forward"]}]</textarea></label> <button id="sendPlan">Send sequence</button>
+<script>
+const token=location.hash.slice(1), headers={Authorization:'Bearer '+token,'Content-Type':'application/json'};
+let current=null, sent=-1, busy=false;
+const step=(frames,...keys)=>({frames,keys});
+const moves={Advance:[step(56,'forward')],Retreat:[step(36,'back')],Guard:[step(64,'down','back')],
+'Walk and punch':[step(24,'forward'),step(3,'mp'),step(9),step(3,'hp')],
+'Jump kick':[step(10,'forward','up'),step(10,'forward'),step(6,'hk'),step(24,'back')],
+'Sweep':[step(4,'down','hk'),step(24,'down','back')],
+'Fireball':[step(3,'down'),step(3,'down','forward'),step(3,'forward','hp'),step(18,'back')],
+'Uppercut':[step(3,'forward'),step(3,'down'),step(4,'down','forward','hp')],
+'Jab pressure':Array.from({length:12},(_,i)=>i%2?step(6,'forward'):step(3,'lp')),
+'Wait':[]};
+const panel=document.getElementById('moves'), custom=document.getElementById('sendPlan');
+function buttons(){
+ for(const b of [...panel.children,custom]) b.disabled=busy||current?.phase!=='fighting';
+}
+async function send(name,steps){
+ if(busy||current?.phase!=='fighting')return;
+ const epoch=current.epoch;busy=true;buttons();
+ try{const r=await fetch('/action',{method:'POST',headers,body:JSON.stringify({epoch,steps})});
+ const result=await r.json();receipt.textContent=r.ok?'Accepted '+name+' (#'+result.command_id+')':result.error;}
+ catch(e){receipt.textContent=String(e)}finally{busy=false;buttons()}
+}
+for(const [name,steps] of Object.entries(moves)){
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>send(name,steps);panel.append(b)
+}
+custom.onclick=()=>{try{send('sequence',JSON.parse(document.getElementById('plan').value))}
+catch(e){receipt.textContent=String(e)}};
+function update(s){
+ current=s;buttons();
+ const outcome=document.getElementById('outcome');
+ if(s.phase==='complete'){
+  const [p1,p2]=s.wins;
+  const result=p2>p1?'Gemini (P2) won':p1>p2?'Codex (P1) won':'Draw';
+  const message='Match over. '+result+'. Final score: Codex '+p1+', Gemini '+p2+'.';
+  if(outcome.textContent!==message)outcome.textContent=message;
+  document.title=message;
+  document.getElementById('status').textContent='Match finished. Waiting for a rematch.';
+ }else{
+ outcome.textContent='';
+ document.title='Gemini | Player 2';
+ document.getElementById('status').textContent=s.epoch?'Frame '+s.frame+' | '+s.phase:'Waiting for character selection';
+ }
+ if(s.epoch)document.getElementById('state').textContent=JSON.stringify(s,null,2)
+}
+async function feed(){
+ try{
+ const r=await fetch('/events',{headers});if(!r.ok)throw Error('Seat connection failed: '+r.status);
+ const reader=r.body.pipeThrough(new TextDecoderStream()).getReader();let pending='';
+ for(;;){const {done,value}=await reader.read();if(done)break;
+ pending+=value;let i;
+ while((i=pending.indexOf('\\n'))>=0){const line=pending.slice(0,i);pending=pending.slice(i+1);if(line)update(JSON.parse(line))}}
+ }catch(e){if(!document.getElementById('outcome').textContent)document.getElementById('status').textContent=String(e)}
+ current=null;buttons();setTimeout(feed,500)
+}
+buttons();feed()
+</script>"""
+
+class Seats(arena.API):
+    def do_GET(self):
+        if self.path == "/events":
+            match = self.server.arena
+            if self.headers.get("Authorization", "").removeprefix("Bearer ") not in match.tokens:
+                return self.reply(401, {"error":"seat token required"})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            previous = -1
+            try:
+                while True:
+                    with match.lock:
+                        match.refresh()
+                        state = match.state.copy()
+                    if state["epoch"] != previous:
+                        previous = state["epoch"]
+                        self.wfile.write((json.dumps(state)+"\n").encode())
+                        self.wfile.flush()
+                        if state["phase"] == "complete":
+                            # Release buffered readers as soon as the final score is sent.
+                            self.close_connection = True
+                            return
+                    time.sleep(0.008)
+            except (BrokenPipeError, ConnectionResetError, FileNotFoundError):
+                return
+        elif urlsplit(self.path).path == "/gemini":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(PAGE)))
+            self.end_headers()
+            self.wfile.write(PAGE)
+        else:
+            super().do_GET()
+
+class Server(arena.ThreadingHTTPServer):
+    def serve_forever(self, *args, **kwargs):
+        print(f"Give Gemini this P2 link: http://127.0.0.1:{self.server_port}/gemini#{self.arena.tokens[1]}",flush=True)
+        print("Continuous play. Give Gemini the new link before selecting fighters. Both seats stream live state and can replace a plan on any frame.", flush=True)
+        print("Codex match directory:", session, flush=True)
+        return super().serve_forever(*args, **kwargs)
+
+if __name__ == "__main__":
+    arena.Arena, arena.API, arena.ThreadingHTTPServer = Match, Seats, Server
+    extra = sys.argv[1:]
+    has_rom = any(a == "--rom" or a.startswith("--rom=") for a in extra)
+    rom_args = [] if has_rom else ["--rom", str(Path.home()/"Downloads/ssf2t.zip")]
+    sys.argv = [sys.argv[0], "--external", *rom_args, "--logs", str(base/"matches"),
+                "--port","0","--mode","live","--frames","240", *extra]
+    arena.main()

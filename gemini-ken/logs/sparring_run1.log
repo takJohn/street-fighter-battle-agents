@@ -1,0 +1,61 @@
+Controls found: coin1=true start1=true
+ST Ken CPU sparring harness loaded!
+[BOOT f=300] gs=0 clk=0 p1hp=0 p2hp=0
+[BOOT f=600] gs=0 clk=0 p1hp=0 p2hp=0
+[BOOT f=900] gs=0 clk=0 p1hp=0 p2hp=0
+[BOOT f=1200] gs=0 clk=0 p1hp=0 p2hp=0
+[BOOT f=1500] gs=4 clk=0 p1hp=0 p2hp=0
+[ROUND 1 START] frame=1603
+[ROUND 1 END] LOSS | Ken=0 CPU=61 clock=56 | Record: 0W-1L
+[BOOT f=3300] gs=12 clk=56 p1hp=0 p2hp=61
+[ROUND 2 START] frame=3506
+[ROUND 2 END] WIN | Ken=0 CPU=0 clock=39 | Record: 1W-1L
+[ROUND 3 START] frame=5932
+[ROUND 3 END] LOSS | Ken=0 CPU=3 clock=63 | Record: 1W-2L
+=== SPARRING SUMMARY (after 3 rounds) ===
+  LOW CHAIN -> SWEEP       uses=  5 dealt=   0 taken=  14 net= -14
+  MK ROLLING THROW         uses=  5 dealt=   0 taken=  55 net= -55
+  BAIT -> cr.MK xx DP      uses=  6 dealt=   0 taken=  16 net= -16
+  CROSS-UP j.MK->TATSU     uses= 13 dealt=  40 taken=   1 net= +39
+  BAIT -> st.HP xx DP      uses=  3 dealt=  21 taken=  30 net=  -9
+  JUMP PUNISH j.HK->DP     uses= 10 dealt=  25 taken=  56 net= -31
+  MID HP HADOUKEN          uses= 11 dealt=  20 taken=  22 net=  -2
+  cr.MK xx HK TATSU        uses= 12 dealt=   0 taken=  31 net= -31
+  HP HADOUKEN -> GUARD     uses= 55 dealt= 123 taken=  78 net= +45
+  RENDA -> SHORYUREPPA     uses=  4 dealt=   0 taken=   4 net=  -4
+  ANTI-AIR FLAMING DP      uses= 12 dealt=  55 taken=  59 net=  -4
+  BLOCK -> HP HADOUKEN     uses=  7 dealt=  41 taken=  25 net= +16
+  GUARD -> SWEEP           uses=  1 dealt=   0 taken=   0 net=  +0
+  GUARD -> HP HADOUKEN     uses= 22 dealt=  43 taken=  41 net=  +2
+[BOOT f=7500] gs=12 clk=63 p1hp=0 p2hp=3
+[BOOT f=7800] gs=4 clk=63 p1hp=0 p2hp=0
+[BOOT f=8100] gs=14 clk=63 p1hp=0 p2hp=0
+[BOOT f=8400] gs=6 clk=63 p1hp=0 p2hp=0
+[BOOT f=8700] gs=6 clk=63 p1hp=0 p2hp=0
+[ROUND 4 START] frame=8954
+[ROUND 4 END] LOSS | Ken=0 CPU=43 clock=60 | Record: 1W-3L
+[ROUND 5 START] frame=10743
+[ROUND 5 END] LOSS | Ken=0 CPU=69 clock=69 | Record: 1W-4L
+[BOOT f=12300] gs=4 clk=69 p1hp=0 p2hp=0
+[BOOT f=12600] gs=8 clk=69 p1hp=0 p2hp=0
+[BOOT f=12900] gs=6 clk=69 p1hp=0 p2hp=0
+[BOOT f=13200] gs=6 clk=69 p1hp=0 p2hp=0
+[BOOT f=13500] gs=4 clk=69 p1hp=0 p2hp=0
+[ROUND 6 START] frame=13514
+[ROUND 6 END] LOSS | Ken=0 CPU=104 clock=73 | Record: 1W-5L
+=== SPARRING SUMMARY (after 6 rounds) ===
+  LOW CHAIN -> SWEEP       uses= 12 dealt=  20 taken=  82 net= -62
+  MK ROLLING THROW         uses=  9 dealt=   0 taken=  55 net= -55
+  BAIT -> cr.MK xx DP      uses= 10 dealt=   0 taken=  16 net= -16
+  CROSS-UP j.MK->TATSU     uses= 21 dealt=  40 taken=  88 net= -48
+  BAIT -> st.HP xx DP      uses=  6 dealt=  21 taken=  76 net= -55
+  JUMP PUNISH j.HK->DP     uses= 17 dealt=  43 taken= 157 net=-114
+  MID HP HADOUKEN          uses= 16 dealt=  40 taken=  22 net= +18
+  cr.MK xx HK TATSU        uses= 19 dealt=   0 taken=  31 net= -31
+  HP HADOUKEN -> GUARD     uses= 90 dealt= 130 taken= 104 net= +26
+  RENDA -> SHORYUREPPA     uses=  6 dealt=   0 taken=   4 net=  -4
+  ANTI-AIR FLAMING DP      uses= 22 dealt= 111 taken= 141 net= -30
+  BLOCK -> HP HADOUKEN     uses= 16 dealt=  98 taken=  25 net= +73
+  GUARD -> SWEEP           uses=  1 dealt=   0 taken=   0 net=  +0
+  GUARD -> HP HADOUKEN     uses= 42 dealt=  81 taken=  63 net= +18
+Average speed: 1501.51% (245 seconds)

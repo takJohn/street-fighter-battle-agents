@@ -1,0 +1,48 @@
+Adaptive Hybrid ST Ken CPU sparring harness loaded!
+[ROUND 1 START] frame=1603
+[ROUND 1 END] WIN | Ken=2 CPU=0 clock=51 | Record: 1W-0L
+[ROUND 2 START] frame=3671
+[ROUND 2 END] LOSS | Ken=0 CPU=1 clock=46 | Record: 1W-1L
+[ROUND 3 START] frame=5867
+[ROUND 3 END] LOSS | Ken=0 CPU=101 clock=73 | Record: 1W-2L
+=== ADAPTIVE SPARRING SUMMARY (after 3 rounds) ===
+  BLK -> JAB cr.MK FB      uses=  3 dealt=   0 taken=  24 net= -24
+  MK ROLLING THROW         uses=  2 dealt=   0 taken=   4 net=  -4
+  ANTI-AIR MP DP           uses= 12 dealt=  56 taken=  39 net= +17
+  LOW CHAIN -> TATSU       uses=  3 dealt=   0 taken=   0 net=  +0
+  BLK -> REVERSAL MP DP    uses=  2 dealt=   0 taken=   0 net=  +0
+  STEP KICK -> SWEEP       uses=  9 dealt=   0 taken=   0 net=  +0
+  STEP -> cr.MK TATSU      uses= 13 dealt=  46 taken= 104 net= -58
+  BLK -> HP HADOUKEN       uses= 12 dealt=   0 taken=  27 net= -27
+  close st.HP xx DP        uses= 14 dealt=  77 taken=  38 net= +39
+  CROSS-UP j.MK TATSU      uses= 12 dealt=  39 taken=  49 net= -10
+  POST-BLOCK STEP IN       uses=  3 dealt=   0 taken=   0 net=  +0
+  POST-BLOCK cr.MK FB      uses=  4 dealt=   0 taken=  24 net= -24
+  LP FB -> STEP IN         uses= 15 dealt=   0 taken=   0 net=  +0
+  cr.MK xx HADOUKEN        uses= 14 dealt=  36 taken=  31 net=  +5
+  BLK -> STEP -> HP FB     uses= 24 dealt=  53 taken=  32 net= +21
+  HP HADOUKEN -> GUARD     uses= 19 dealt=  23 taken=  58 net= -35
+[ROUND 4 START] frame=8474
+[ROUND 4 END] LOSS | Ken=0 CPU=123 clock=77 | Record: 1W-3L
+[ROUND 5 START] frame=9726
+[ROUND 5 END] LOSS | Ken=0 CPU=15 clock=47 | Record: 1W-4L
+[ROUND 6 START] frame=13034
+[ROUND 6 END] LOSS | Ken=0 CPU=39 clock=66 | Record: 1W-5L
+=== ADAPTIVE SPARRING SUMMARY (after 6 rounds) ===
+  BLK -> JAB cr.MK FB      uses=  3 dealt=   0 taken=  24 net= -24
+  MK ROLLING THROW         uses=  3 dealt=   0 taken=  28 net= -28
+  ANTI-AIR MP DP           uses= 22 dealt= 121 taken=  89 net= +32
+  LOW CHAIN -> TATSU       uses= 10 dealt=   0 taken=  38 net= -38
+  BLK -> REVERSAL MP DP    uses=  8 dealt=   0 taken=   0 net=  +0
+  STEP KICK -> SWEEP       uses= 20 dealt=   0 taken=  31 net= -31
+  STEP -> cr.MK TATSU      uses= 15 dealt=  46 taken= 104 net= -58
+  BLK -> HP HADOUKEN       uses= 23 dealt=   0 taken=  71 net= -71
+  close st.HP xx DP        uses= 19 dealt=  77 taken= 139 net= -62
+  CROSS-UP j.MK TATSU      uses= 23 dealt=  72 taken=  85 net= -13
+  POST-BLOCK STEP IN       uses=  8 dealt=   0 taken=   0 net=  +0
+  POST-BLOCK cr.MK FB      uses=  6 dealt=  34 taken=  24 net= +10
+  LP FB -> STEP IN         uses= 33 dealt=   0 taken=  54 net= -54
+  cr.MK xx HADOUKEN        uses= 29 dealt=  58 taken=  60 net=  -2
+  BLK -> STEP -> HP FB     uses= 42 dealt= 142 taken=  57 net= +85
+  HP HADOUKEN -> GUARD     uses= 36 dealt=  35 taken=  58 net= -23
+Average speed: 1562.83% (241 seconds)
