@@ -239,13 +239,14 @@ def crossup_mk_hadouken():
     ]
 
 
-def stutter_walk():
-    """Cautious ST walk-and-block: never exposed for more than 5 frames so fireballs hit guard!"""
+def stutter_walk(aggressive=False):
+    """ST walk-and-block: cautious (5f fwd / 8f blk) when ahead/even, brisk (8f fwd / 6f blk) when closing in!"""
+    f, b = (8, 6) if aggressive else (5, 8)
     return [
-        step(5, "forward"),
-        step(8, "down", "back"),
-        step(5, "forward"),
-        step(10, "down", "back"),
+        step(f, "forward"),
+        step(b, "down", "back"),
+        step(f, "forward"),
+        step(b + 2, "down", "back"),
     ]
 
 
@@ -467,7 +468,7 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
     jump_bias = (coach_strat or {}).get("jump_bias", 0.35)
     fb_bias = (coach_strat or {}).get("fireball_bias", 0.55)
     protect_lead = (lead >= 10 and clock <= 25) or (lead >= 20 and clock <= 50)
-    desperate_clock = (lead < 0 and clock <= 18)
+    desperate_clock = (lead < 0 and clock <= 35) or (lead <= -15 and clock <= 65)
 
     # 0. DIZZY MAX-DAMAGE PUNISH: Opponent is stunned on the ground -> blow up 50%+ of their life bar!
     if opp_dizzy and dx <= 155 and not me_air:
@@ -543,12 +544,12 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
         else:
             label, core, commit = "HARD-READ JUMP OVER FIREBALL -> j.HK cr.MK xx FLAMING DP", jump_over_fb_combo() + block(14), 48
 
-    # 4. Far range (dx > 155): Cautious stutter-step walk-and-block & disciplined zoning
+    # 4. Far range (dx > 155): Close in early when trailing (Ken dominates mid/close!), zone only when ahead!
     elif dx > 155:
         if desperate_clock:
             candidates = [
-                ("CLOCK RUSH -> ADVANCE", [step(18, "forward")] + block(6), 16),
-                ("CLOCK RUSH -> LP FB CHASE", hadouken("lp") + [step(18, "forward")] + block(6), 24),
+                ("PRESSURE STUTTER WALK-IN", stutter_walk(aggressive=True), 18),
+                ("CLOCK RUSH -> LP FB CHASE", hadouken("lp") + stutter_walk(aggressive=True), 24),
             ]
         elif protect_lead or opp_super_ready or stance in ("turtle", "zoning") or fb_bias >= 0.70:
             candidates = [
@@ -556,11 +557,10 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
                 ("CAUTIOUS STUTTER WALK-IN", stutter_walk(), 22),
                 ("PATIENT GUARD -> LP HADOUKEN", block(16) + hadouken("lp") + block(16), 28),
             ]
-        elif stance in ("rushdown", "anti_fireball"):
+        elif lead < 0 or stance in ("rushdown", "anti_fireball"):
             candidates = [
-                ("CAUTIOUS STUTTER WALK-IN", stutter_walk(), 20),
-                ("LP HADOUKEN -> STUTTER CHASE", hadouken("lp") + stutter_walk(), 26),
-                ("GUARD -> STEP -> GUARD", block(10) + [step(10, "forward")] + block(12), 20),
+                ("PRESSURE STUTTER WALK-IN", stutter_walk(aggressive=True), 18),
+                ("LP HADOUKEN -> STUTTER CHASE", hadouken("lp") + stutter_walk(aggressive=True), 24),
             ]
         else:
             candidates = [
