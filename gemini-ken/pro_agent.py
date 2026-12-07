@@ -64,7 +64,11 @@ def trim_steps(steps, horizon):
 # 3. Tracks live per-tactic net damage (dealt - taken) and adapts tactic selection mid-match!
 
 def hadouken(strength="hp"):
+    """Half-circle-forward Hadouken (back -> down+back -> down -> down+forward -> forward+P)
+    so a buffered walk-forward can NEVER accidentally trigger a Shoryuken in ST!"""
     return [
+        step(2, "back"),
+        step(2, "down", "back"),
         step(2, "down"),
         step(2, "down", "forward"),
         step(3, "forward", strength),
@@ -80,8 +84,12 @@ def dp(strength="mp"):
 
 
 def crmk_xx_hadouken(strength="hp"):
+    """Walk-safe cr.MK xx Hadouken: touches back/down-back first to clear any buffered forward DP."""
     return [
+        step(2, "back"),
+        step(2, "down", "back"),
         step(3, "down", "mk"),
+        step(2, "down"),
         step(2, "down", "forward"),
         step(3, "forward", strength),
     ]
@@ -180,9 +188,12 @@ def sthp_xx_flaming_dp():
 
 def low_chain_hadouken():
     return [
+        step(2, "back"),
+        step(2, "down", "back"),
         step(3, "down", "lp"),
-        step(3),
+        step(2, "down", "back"),
         step(3, "down", "mk"),
+        step(2, "down"),
         step(2, "down", "forward"),
         step(3, "forward", "hp"),
     ]
@@ -214,13 +225,15 @@ def jump_over_fb_combo():
 
 
 def crossup_mk_hadouken():
-    """Safe cross-up j.MK -> cr.MK xx HP Hadouken (safe on block, unlike unsafe HK Tatsu!)."""
+    """Safe cross-up j.MK -> cr.MK xx HP Hadouken (clears forward buffer so it never becomes a DP!)."""
     return [
         step(6, "forward", "up"),
         step(15, "forward"),
         step(8, "mk"),
-        step(4, "down"),
+        step(2, "back"),
+        step(2, "down", "back"),
         step(3, "down", "mk"),
+        step(2, "down"),
         step(2, "down", "forward"),
         step(3, "forward", "hp"),
     ]
