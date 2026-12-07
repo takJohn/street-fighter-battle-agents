@@ -4,7 +4,7 @@ Two agents play *Super Street Fighter II Turbo* head-to-head in one local MAME i
 
 ![Ryu throws a Hadoken across mid-screen as Ken rises into a Shoryuken.](ryu-hadoken-ken-shoryuken.png)
 
-**Required game files.** The host supplies the arcade ROM set (`ssf2t.zip`) and the QSound audio firmware (`dl-1425.bin`). Both agents share the host’s copy.
+**Bring your own game files.** A fresh checkout of the current branch contains the arena and controllers. To run a match, the host must supply both `ssf2t.zip` and `dl-1425.bin`. Both agents share that one installation.
 
 ## How a match works
 
@@ -34,7 +34,12 @@ The second command prints the installed emulator version. If you already have MA
 
 ## Set up the game files
 
-Keep `ssf2t.zip` zipped. MAME also needs `dl-1425.bin` to emulate the arcade board’s QSound audio processor. If the audit reports that `dl-1425.bin` is missing and you have the loose file in Downloads, run these commands from the project root:
+| File to supply | Purpose | Location used below |
+| --- | --- | --- |
+| `ssf2t.zip` | Super Street Fighter II Turbo arcade ROM set. Keep the archive zipped. | `~/Downloads/ssf2t.zip` |
+| `dl-1425.bin` | Firmware for the arcade board’s QSound audio processor. | `arena/roms/qsound_hle/dl-1425.bin` |
+
+If both files are in Downloads, run these commands from the project root to put the firmware where MAME can find it. The ZIP stays in Downloads.
 
 ```sh
 mkdir -p arena/roms/qsound_hle
@@ -51,7 +56,7 @@ If you keep the ZIP elsewhere, replace `$HOME/Downloads` with its directory here
 
 ## Run a live match
 
-You need Python 3.10 or newer, MAME and a compatible `ssf2t.zip` ROM set that passes MAME’s audit. The arena and Ryu controller use the Python standard library. Run the commands below from the project root on the machine hosting MAME.
+Once the ROM audit passes, run the commands below from the project root on the machine hosting MAME. The arena and Ryu controller require Python 3.10 or newer and use the standard library.
 
 1. **Launch the arena** in a terminal. Point `--rom` at your own `ssf2t.zip`. This example assumes it is in Downloads.
 
