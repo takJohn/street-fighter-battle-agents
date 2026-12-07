@@ -517,10 +517,14 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
             else:
                 label, core, commit = "POST-BLOCK cr.MK xx HADOUKEN", crmk_xx_hadouken("hp") + block(16), 24
 
-    # 3. REAL ON-SCREEN PROJECTILE REACTION (iron defense — respect Ryu Super, neutral jump far, guard mid!)
+    # 3. REAL ON-SCREEN PROJECTILE REACTION (iron defense normally; forward-jump to close in during clock rush!)
     elif fb_dist is not None and not me_air:
-        if super_ready and not opp_super_ready and fb_dist <= 65 and dx <= 125:
+        if super_ready and (desperate_clock or not opp_super_ready) and fb_dist <= 65 and dx <= 125:
             label, core, commit = "SUPER THROUGH FIREBALL -> SHORYUREPPA [SUPER!]", raw_shoryureppa() + block(16), 28
+        elif desperate_clock and 90 <= dx <= 165 and 70 <= fb_dist <= 145:
+            label, core, commit = "CLOCK RUSH -> FIREBALL JUMP PUNISH j.HK xx DP", jump_over_fb_combo() + block(12), 46
+        elif desperate_clock and dx > 165 and 90 <= fb_dist <= 165:
+            label, core, commit = "CLOCK RUSH -> FORWARD JUMP OVER FIREBALL", escape_corner_jump_fb(), 40
         elif not opp_super_ready and not protect_lead and stance != "turtle" and 95 <= dx <= 140 and 80 <= fb_dist <= 130 and jump_bias >= 0.40:
             label, core, commit = "FIREBALL JUMP PUNISH -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(14), 48
         elif not opp_super_ready and dx > 155 and 100 <= fb_dist <= 155:
@@ -549,6 +553,7 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
         if desperate_clock:
             candidates = [
                 ("PRESSURE STUTTER WALK-IN", stutter_walk(aggressive=True), 18),
+                ("CLOCK RUSH -> FORWARD JUMP IN", escape_corner_jump_fb(), 40),
                 ("CLOCK RUSH -> LP FB CHASE", hadouken("lp") + stutter_walk(aggressive=True), 24),
             ]
         elif protect_lead or opp_super_ready or stance in ("turtle", "zoning") or fb_bias >= 0.70:
@@ -562,6 +567,8 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
                 ("PRESSURE STUTTER WALK-IN", stutter_walk(aggressive=True), 18),
                 ("LP HADOUKEN -> STUTTER CHASE", hadouken("lp") + stutter_walk(aggressive=True), 24),
             ]
+            if stance == "rushdown" and not opp_super_ready and jump_bias >= 0.40:
+                candidates.append(("RUSHDOWN -> FORWARD JUMP ADVANCE", escape_corner_jump_fb(), 40))
         else:
             candidates = [
                 ("CAUTIOUS STUTTER WALK-IN", stutter_walk(), 20),
@@ -570,7 +577,7 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
             ]
         label, core, commit = selector.choose(candidates, move_count)
 
-    # 5. Mid range (65 <= dx <= 155): Guard-first patient ST Ken footsies
+    # 5. Mid range (65 <= dx <= 155): Guard-first patient ST Ken footsies (with rushdown jump-ins when pressing!)
     elif dx >= 65:
         candidates = [
             ("GUARD -> cr.MK xx HADOUKEN", block(10) + crmk_xx_hadouken("hp") + block(16), 26),
@@ -579,8 +586,11 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
         ]
         if dx <= 105:
             candidates.append(("GUARD -> LOW CHAIN HADOUKEN", block(8) + low_chain_hadouken() + block(16), 26))
-        if not opp_super_ready and not protect_lead and (stance == "rushdown" and lead <= -35) and dx <= 120:
-            candidates.append(("CROSS-UP j.MK -> cr.MK xx HADOUKEN", crossup_mk_hadouken() + block(14), 42))
+        if (desperate_clock or (stance == "rushdown" and not opp_super_ready and jump_bias >= 0.40)) and not protect_lead:
+            if dx <= 120:
+                candidates.append(("CROSS-UP j.MK -> cr.MK xx HADOUKEN", crossup_mk_hadouken() + block(14), 42))
+            elif dx <= 155:
+                candidates.append(("RUSHDOWN JUMP-IN -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(14), 48))
         label, core, commit = selector.choose(candidates, move_count)
 
     # 6. Close range (dx < 65): Bait DP with guard FIRST, then safe high-EV punishes & throws
