@@ -25,6 +25,8 @@ def incoming_projectile_dist(state, me):
     mx = me["x"]
     for p in state.get("projectiles") or []:
         px, pdir = p["x"], p["direction"]
+        if pdir == me.get("facing"):
+            continue
         if (pdir == "right" and px <= mx + 20) or (pdir == "left" and px >= mx - 20):
             d = abs(mx - px)
             if best is None or d < best:
@@ -154,6 +156,10 @@ class RyuStrategy:
             return [(2, "forward"), (2, "down"), (4, "down forward hp"), (8, "back")]
         if state["frame"] < self.block_until and gap <= 85:
             return [(min(4, self.block_until - state["frame"]), "down back")]
+        # At long range, check again after a short guard. Even rushdown
+        # should respect an approaching fireball once it is too close to jump.
+        if gap >= 90 and fb_dist is not None and fb_dist <= 95:
+            return [(3, "down back")]
         if ryu.get("super_ready") and gap >= 90 and opponent["health"] <= 40:
             return super_hadouken()
         if fb_dist is not None and stance == "anti_fireball" and 70 <= fb_dist <= 145 and jump_bias >= 0.45:
@@ -173,15 +179,14 @@ class RyuStrategy:
             elif stance == "rushdown":
                 guard_bonus -= 14
             if elapsed < max(18, self.guard_frames + guard_bonus):
+                if stance == "rushdown" and gap > 140 and fb_dist is None:
+                    return [(4, "forward")]
                 return [(4, "down back")]
 
         if gap < 125:
             if (ahead and stance != "rushdown") or stance in ("turtle", "bait_dp"):
                 return [(4, "down back")]
             return [(4, "forward"), (4, "down back")]
-
-        if stance == "rushdown" and fb_bias < 0.40 and gap > 140:
-            return [(10, "forward"), (6, "down back")]
 
         self.last_fireball = state["frame"]
         lo, hi = (30, 42) if (stance == "zoning" or fb_bias >= 0.70) else (40, 52)
