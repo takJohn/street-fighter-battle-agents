@@ -104,6 +104,18 @@ def crmk_xx_flaming_dp():
     ]
 
 
+def raw_shoryureppa():
+    """Instant invincible ST Ken Shoryureppa Super (QCF x2 + HP) for anti-air / fireball punish!"""
+    return [
+        step(2, "down"),
+        step(2, "down", "forward"),
+        step(2, "forward"),
+        step(2, "down"),
+        step(2, "down", "forward"),
+        step(4, "forward", "hp"),
+    ]
+
+
 def crmk_xx_shoryureppa():
     """Slick ST Ken Super cancel: cr.MK xx QCFx2+HP -> Shoryureppa if meter full, else clean HP Hadouken!"""
     return [
@@ -201,15 +213,24 @@ def jump_over_fb_combo():
     ]
 
 
-def crossup_mk_tatsu():
+def crossup_mk_hadouken():
+    """Safe cross-up j.MK -> cr.MK xx HP Hadouken (safe on block, unlike unsafe HK Tatsu!)."""
     return [
         step(6, "forward", "up"),
         step(15, "forward"),
         step(8, "mk"),
         step(4, "down"),
         step(3, "down", "mk"),
-        step(2, "down", "back"),
-        step(4, "back", "hk"),
+        step(2, "down", "forward"),
+        step(3, "forward", "hp"),
+    ]
+
+
+def walk_crmk():
+    """Fast safe footsie poke: micro-step forward -> cr.MK -> guard."""
+    return [
+        step(6, "forward"),
+        step(4, "down", "mk"),
     ]
 
 
@@ -335,6 +356,14 @@ class CoachBridge:
             ((k, v[0], round(v[1], 1)) for k, v in selector.stats.items()),
             key=lambda x: -x[2],
         )[:5]
+        worst = sorted(
+            ((k, v[0], round(v[1], 1)) for k, v in selector.stats.items() if v[1] < 0),
+            key=lambda x: x[2],
+        )[:3]
+        jump_net = round(
+            sum(v[1] for k, v in selector.stats.items() if ("JUMP" in k or "CROSS-UP" in k) and v[1] < 0),
+            1,
+        )
         feed = {
             "frame": frame,
             "round": state.get("round", 0),
@@ -344,10 +373,13 @@ class CoachBridge:
             "my_hp": me["health"],
             "opp_hp": opp["health"],
             "super_meter": me.get("super_meter", 0),
+            "super_ready": bool(me.get("super_ready", False)),
             "avg_dx": round(sum(self.dx_samples) / max(1, len(self.dx_samples)), 1),
             "opp_projectiles_seen": self.opp_proj_frames // 10,
             "opp_jumps_seen": self.opp_jump_frames // 15,
+            "jump_damage_taken": abs(jump_net),
             "top_tactics": [{"name": n, "uses": u, "net": s} for n, u, s in top],
+            "worst_tactics": [{"name": n, "uses": u, "net": s} for n, u, s in worst],
         }
         tmp = self.feed_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(feed))
@@ -397,73 +429,86 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
         else:
             label, core, commit = "CHIP KILL -> FAST HP HADOUKEN", hadouken("hp") + block(20), 26
 
-    # 1. Clean Anti-Air MP Shoryuken on normal jump-ins (opp_mode == 4)
+    # 1. Clean Anti-Air on normal jump-ins (opp_mode == 4) — cash out invincible Super if ready!
     elif opp_air and opp_mode == 4 and dx < 105 and not me_air:
-        label, core, commit = "ANTI-AIR MP SHORYUKEN", dp("mp") + block(18), 26
+        if super_ready:
+            label, core, commit = "ANTI-AIR SHORYUREPPA [SUPER!]", raw_shoryureppa() + block(16), 28
+        else:
+            label, core, commit = "ANTI-AIR MP SHORYUKEN", dp("mp") + block(14), 22
 
     # 2. Post-blockstun: at range, steal space & IMMEDIATELY guard
     elif just_exited_blockstun and not me_air:
         if dx > 140:
-            label, core, commit = "POST-BLOCK STEP -> GUARD", [step(10, "forward")] + block(16), 24
+            label, core, commit = "POST-BLOCK STEP -> GUARD", [step(10, "forward")] + block(12), 20
         elif dx >= 68:
-            label, core, commit = "POST-BLOCK MAX SWEEP", sweep() + block(18), 22
+            label, core, commit = "POST-BLOCK MAX SWEEP", sweep() + block(14), 18
         else:
-            label, core, commit = "POST-BLOCK cr.MK xx HADOUKEN", crmk_xx_hadouken("hp") + block(18), 26
+            if super_ready:
+                label, core, commit = "POST-BLOCK cr.MK xx SHORYUREPPA [SUPER!]", crmk_xx_shoryureppa() + block(14), 26
+            else:
+                label, core, commit = "POST-BLOCK cr.MK xx HADOUKEN", crmk_xx_hadouken("hp") + block(14), 22
 
-    # 3. REAL ON-SCREEN PROJECTILE REACTION (exact RAM x/y/direction — modulated by Coach stance!)
+    # 3. REAL ON-SCREEN PROJECTILE REACTION (exact RAM x/y/direction — pro ST fireball defense!)
     elif fb_dist is not None and not me_air:
-        if fb_dist <= 52 and dx <= 115:
-            label, core, commit = "LP DP THROUGH FIREBALL (I-FRAMES)", dp("lp") + block(16), 24
-        elif stance != "turtle" and dx > 185 and 75 <= fb_dist <= 165 and jump_bias >= 0.25:
-            label, core, commit = "FORWARD JUMP OVER FAR FIREBALL", escape_corner_jump_fb(), 42
-        elif stance in ("anti_fireball", "rushdown", "balanced") and 95 <= dx <= 185 and 65 <= fb_dist <= 140 and jump_bias >= 0.35:
-            label, core, commit = "FIREBALL JUMP PUNISH -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(18), 52
+        if super_ready and fb_dist <= 65 and dx <= 125:
+            label, core, commit = "SUPER THROUGH FIREBALL -> SHORYUREPPA [SUPER!]", raw_shoryureppa() + block(14), 28
+        elif fb_dist <= 52 and dx <= 115:
+            label, core, commit = "LP DP THROUGH FIREBALL (I-FRAMES)", dp("lp") + block(14), 22
+        elif stance in ("anti_fireball", "rushdown", "balanced") and 95 <= dx <= 175 and 60 <= fb_dist <= 135 and jump_bias >= 0.35:
+            label, core, commit = "FIREBALL JUMP PUNISH -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(14), 48
+        elif dx > 175 and 75 <= fb_dist <= 145:
+            # Neutral jump over FAR fireballs: 0 chip, 0 pushback, never lands in Ryu's anti-air zone!
+            label, core, commit = "NEUTRAL JUMP OVER FAR FIREBALL", neutral_jump_fb(), 38
         else:
-            label, core, commit = "BLOCK FIREBALL -> STEP -> GUARD", block(14) + [step(10, "forward")] + block(14), 34
+            label, core, commit = "BLOCK FIREBALL -> STEP -> GUARD", block(12) + [step(10, "forward")] + block(10), 22
 
-    # 4. Far range (dx > 155): Coach-modulated approach / zoning
+    # 3B. Mid-range Super Whiff-Punish when Ryu commits to an attack/special and Ken has full Super!
+    elif super_ready and opp_mode in (8, 10) and not opp_air and not me_air and dx <= 105:
+        label, core, commit = "WHIFF PUNISH -> cr.MK xx SHORYUREPPA [SUPER!]", crmk_xx_shoryureppa() + block(14), 26
+
+    # 4. Far range (dx > 155): Coach-modulated safe ground approach / zoning (no blind jump-ins!)
     elif dx > 155:
         if stance in ("turtle", "zoning") or fb_bias >= 0.70:
             candidates = [
-                ("BLK -> HP HADOUKEN -> GUARD", block(10) + hadouken("hp") + block(22), 32),
-                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(12) + [step(10, "forward")] + block(14), 38),
+                ("BLK -> HP HADOUKEN -> GUARD", block(8) + hadouken("hp") + block(16), 24),
+                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(10) + [step(10, "forward")] + block(10), 26),
             ]
         elif stance in ("rushdown", "anti_fireball"):
             candidates = [
-                ("BLOCK -> STEP IN -> GUARD", block(10) + [step(18, "forward")] + block(12), 34),
-                ("FORWARD JUMP IN (COACH RUSHDOWN)", escape_corner_jump_fb(), 42),
-                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(10) + [step(14, "forward")] + block(12), 38),
+                ("WALK & BLOCK ADVANCE", [step(12, "forward")] + block(10), 18),
+                ("BLOCK -> STEP IN -> GUARD", block(8) + [step(16, "forward")] + block(10), 24),
+                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(8) + [step(14, "forward")] + block(10), 26),
             ]
         else:
             candidates = [
-                ("BLOCK -> STEP IN -> GUARD", block(12) + [step(14, "forward")] + block(14), 36),
-                ("BLK -> HP HADOUKEN -> GUARD", block(10) + hadouken("hp") + block(20), 32),
-                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(12) + [step(12, "forward")] + block(12), 40),
+                ("WALK & BLOCK ADVANCE", [step(10, "forward")] + block(10), 18),
+                ("BLK -> HP HADOUKEN -> GUARD", block(8) + hadouken("hp") + block(16), 24),
+                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(10) + [step(12, "forward")] + block(10), 26),
             ]
         label, core, commit = selector.choose(candidates, move_count)
 
-    # 5. Mid range (65 <= dx <= 155): High-EV footsies + safe pressure
+    # 5. Mid range (65 <= dx <= 155): Safe, reactive ST Ken footsies (zero unsafe Tatsu macros!)
     elif dx >= 65:
         candidates = [
-            ("cr.MK xx HADOUKEN -> GUARD", crmk_xx_hadouken("hp") + block(20), 28),
-            ("BLOCK -> HP HADOUKEN -> GUARD", block(14) + hadouken("hp") + block(20), 36),
-            ("BLOCK -> MAX SWEEP -> GUARD", block(14) + sweep() + block(20), 34),
-            ("STEP IN -> cr.MK xx HK TATSU", [step(6, "forward")] + crmk_xx_tatsu() + block(18), 30),
+            ("cr.MK xx HADOUKEN -> GUARD", crmk_xx_hadouken("hp") + block(14), 22),
+            ("WALK -> cr.MK -> GUARD", walk_crmk() + block(12), 18),
+            ("BLOCK -> MAX SWEEP -> GUARD", block(10) + sweep() + block(14), 24),
+            ("LOW CHAIN -> HADOUKEN -> GUARD", low_chain_hadouken() + block(14), 24),
         ]
-        if lead <= 10:
-            candidates.append(("CROSS-UP j.MK -> cr.MK xx HK TATSU", crossup_mk_tatsu() + block(18), 50))
+        if (stance == "rushdown" or lead <= -20) and dx <= 125:
+            candidates.append(("CROSS-UP j.MK -> cr.MK xx HADOUKEN", crossup_mk_hadouken() + block(14), 42))
         label, core, commit = selector.choose(candidates, move_count)
 
-    # 6. Close range (dx < 65): Bait Codex's DP with guard FIRST, then blow up the recovery (including Shoryureppa!)
+    # 6. Close range (dx < 65): Bait DP with guard FIRST, then safe high-EV punishes & throws
     else:
         candidates = [
-            ("BAIT GUARD -> cr.MK xx SHORYUREPPA", block(16) + crmk_xx_shoryureppa() + block(20), 40),
-            ("BAIT GUARD -> st.HP xx FLAMING DP", block(18) + sthp_xx_flaming_dp() + block(20), 42),
-            ("BAIT GUARD -> LOW CHAIN TATSU", block(14) + low_chain_tatsu() + block(20), 42),
-            ("BAIT GUARD -> SWEEP -> GUARD", block(16) + sweep() + block(20), 36),
+            ("BAIT GUARD -> cr.MK xx SHORYUREPPA", block(12) + crmk_xx_shoryureppa() + block(14), 28),
+            ("BAIT GUARD -> st.HP xx FLAMING DP", block(12) + sthp_xx_flaming_dp() + block(14), 28),
+            ("BAIT GUARD -> LOW CHAIN HADOUKEN", block(10) + low_chain_hadouken() + block(14), 26),
+            ("BAIT GUARD -> SWEEP -> GUARD", block(12) + sweep() + block(14), 24),
         ]
         if dx <= 46:
-            candidates.append(("BAIT GUARD -> MK ROLLING THROW", block(12) + mk_throw() + block(18), 30))
+            candidates.append(("BAIT GUARD -> MK ROLLING THROW", block(10) + mk_throw() + block(14), 22))
         label, core, commit = selector.choose(candidates, move_count)
 
     plan = list(core)
@@ -496,13 +541,15 @@ def main():
     selector = AdaptiveSelector()
     coach = CoachBridge(ROOT)
 
+    waiting_for_rematch = False
     print(f"Adaptive Hybrid Gemini ST Ken (Coach + Fighter | rematch={REMATCH_MODE}) connecting to {URL}...", flush=True)
 
     while True:
         try:
             req = Request(URL + "/events", headers={"Authorization": f"Bearer {TOKEN}"})
             with urlopen(req, timeout=None) as stream:
-                print("Connected to /events live stream!", flush=True)
+                if not waiting_for_rematch:
+                    print("Connected to /events live stream!", flush=True)
                 for raw in stream:
                     line = raw.decode("utf-8", errors="replace").strip()
                     if not line:
@@ -522,12 +569,19 @@ def main():
                                 f"MATCH COMPLETE! Final score (P1-P2): {state.get('wins')} | round={rnd} frame={frame}",
                                 flush=True,
                             )
+                            if REMATCH_MODE:
+                                print("Waiting for next rematch...", flush=True)
                         if not REMATCH_MODE:
                             return
+                        waiting_for_rematch = True
                         busy_until_frame = 0
                         current_label = ""
                         last_round = 0
                         continue
+
+                    if waiting_for_rematch:
+                        waiting_for_rematch = False
+                        print("Rematch started — locked in!", flush=True)
 
                     if epoch == 0 or phase != "fighting":
                         if phase == "between_rounds" and state.get("players"):
@@ -590,17 +644,18 @@ def main():
                         opp_air
                         and opp_mode == 4
                         and not me_air
-                        and dx < 100
-                        and current_label != "ANTI-AIR MP SHORYUKEN"
-                        and (busy_until_frame - frame) > 10
+                        and dx < 105
+                        and not current_label.startswith("ANTI-AIR")
+                        and (busy_until_frame - frame) > 4
                     )
                     emergency_fb = (
                         fb_dist is not None
                         and not me_air
-                        and ((fb_dist <= 52 and dx <= 115) or (dx > 95 and 65 <= fb_dist <= 165))
+                        and fb_dist <= 155
                         and "FIREBALL" not in current_label
                         and "HADOUKEN" not in current_label
-                        and (busy_until_frame - frame) > 10
+                        and not current_label.startswith("SUPER THROUGH")
+                        and (busy_until_frame - frame) > 4
                     )
                     if frame < busy_until_frame and not emergency_dizzy and not emergency_dp_punish and not emergency_aa and not emergency_fb and not just_exited_blockstun:
                         continue
@@ -626,7 +681,7 @@ def main():
                         if e.code != 409:
                             body = e.read().decode(errors="replace")
                             print(f"[F{frame}] HTTP {e.code}: {body}", flush=True)
-            time.sleep(0.25)
+            time.sleep(1.0 if waiting_for_rematch else 0.25)
         except (URLError, TimeoutError, ConnectionError, OSError) as e:
             print(f"Stream ended/disconnected ({e}) — exiting.", flush=True)
             return

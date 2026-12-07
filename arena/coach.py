@@ -30,7 +30,9 @@ Respond with ONLY a single JSON object (no markdown fences) matching this schema
   "callout": "Short 5-12 word coaching callout for the broadcast HUD"
 }
 Guidelines:
-- If opponent spams fireballs and pins us far: use "anti_fireball" with higher jump_bias.
+- If opponent spams fireballs and pins us far (and our jumps aren't getting anti-aired): use "anti_fireball".
+- If jump_damage_taken >= 24 or jump tactics appear in worst_tactics: drop jump_bias <= 0.15 and tell the fighter to stay grounded, walk & block.
+- If super_ready is true: look for anti-air or whiff-punish Super cash-out opportunities.
 - If we have a big life lead late in the round: use "turtle" or "zoning" with low jump_bias.
 - If opponent is jumping in or mashing DPs up close: use "bait_dp" with low aggression.
 - If we are trailing and need to open them up: use "rushdown" with high aggression.
@@ -80,6 +82,10 @@ def heuristic_coach(feed, fighter):
     avg_dx = feed.get("avg_dx", 150)
     opp_projs = feed.get("opp_projectiles_seen", 0)
     opp_jumps = feed.get("opp_jumps_seen", 0)
+    jump_dmg = float(feed.get("jump_damage_taken", 0) or 0)
+    worst = feed.get("worst_tactics") or []
+    super_ready = bool(feed.get("super_ready", False) or feed.get("super_meter", 0) >= 48)
+    worst_net = min((float(w.get("net", 0)) for w in worst), default=0.0)
 
     if fighter == "ryu" and feed.get("close_damage_taken", 0) >= 20:
         return sanitize_strategy({
@@ -95,21 +101,37 @@ def heuristic_coach(feed, fighter):
             "jump_bias": 0.10,
             "callout": f"Protect the +{lead} HP lead — guard & anti-air!",
         })
+    if jump_dmg >= 24:
+        return sanitize_strategy({
+            "stance": "balanced",
+            "aggression": 0.55,
+            "fireball_bias": 0.55,
+            "jump_bias": 0.10,
+            "callout": "Jumps getting anti-aired — stay grounded, walk & block!",
+        })
+    if super_ready and avg_dx <= 155 and lead <= 15:
+        return sanitize_strategy({
+            "stance": "bait_dp" if lead >= -10 else "rushdown",
+            "aggression": 0.70,
+            "fireball_bias": 0.35,
+            "jump_bias": 0.20,
+            "callout": "Super meter full — bait a whiff or jump for Shoryureppa!",
+        })
     if opp_projs >= 4 and avg_dx >= 170:
         return sanitize_strategy({
             "stance": "anti_fireball",
             "aggression": 0.70,
             "fireball_bias": 0.25 if fighter == "ken" else 0.60,
-            "jump_bias": 0.80,
-            "callout": "Heavy fireball wall — leap over & punish!",
+            "jump_bias": 0.25 if jump_dmg >= 15 else 0.55,
+            "callout": "Heavy fireball wall — neutral-jump far, walk & punish!",
         })
-    if opp_jumps >= 3:
+    if opp_jumps >= 3 or worst_net <= -35:
         return sanitize_strategy({
             "stance": "bait_dp",
             "aggression": 0.40,
             "fireball_bias": 0.55,
-            "jump_bias": 0.20,
-            "callout": "They're jumping/reversing — stay grounded & anti-air!",
+            "jump_bias": 0.15,
+            "callout": "Getting countered — tighten guard, bait DP & whiff punish!",
         })
     if lead <= -20:
         return sanitize_strategy({
