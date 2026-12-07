@@ -448,22 +448,20 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
             else:
                 label, core, commit = "POST-BLOCK cr.MK xx HADOUKEN", crmk_xx_hadouken("hp") + block(14), 22
 
-    # 3. REAL ON-SCREEN PROJECTILE REACTION (exact RAM x/y/direction — never walk into fireballs!)
+    # 3. REAL ON-SCREEN PROJECTILE REACTION (exact RAM x/y/direction — neutral jump far, j.HK punish mid, pure guard late!)
     elif fb_dist is not None and not me_air:
         if super_ready and fb_dist <= 65 and dx <= 125:
             label, core, commit = "SUPER THROUGH FIREBALL -> SHORYUREPPA [SUPER!]", raw_shoryureppa() + block(14), 28
-        elif fb_dist <= 52 and dx <= 115:
-            label, core, commit = "LP DP THROUGH FIREBALL (I-FRAMES)", dp("lp") + block(14), 22
-        elif stance in ("anti_fireball", "rushdown", "balanced") and 95 <= dx <= 175 and 60 <= fb_dist <= 135 and jump_bias >= 0.35:
+        elif stance != "turtle" and 90 <= dx <= 155 and 75 <= fb_dist <= 135 and jump_bias >= 0.30:
             label, core, commit = "FIREBALL JUMP PUNISH -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(14), 48
-        elif dx > 175 and 105 < fb_dist <= 155:
+        elif dx > 155 and 95 <= fb_dist <= 155:
             # Neutral jump over FAR fireballs: 0 chip, 0 pushback, never lands in Ryu's anti-air zone!
             label, core, commit = "NEUTRAL JUMP OVER FAR FIREBALL", neutral_jump_fb(), 38
         elif fb_dist > 155:
             # Fireball is still way across screen — steal a quick micro-step then guard cleanly
             label, core, commit = "MICRO-STEP VS FAR FIREBALL", [step(6, "forward")] + block(16), 6
         else:
-            # Fireball is close (<= 105px or mid-range): HOLD PURE GUARD until blockstun finishes!
+            # Too late to jump cleanly — HOLD PURE GUARD until blockstun finishes!
             label, core, commit = "HOLD GUARD VS FIREBALL", block(18), 6
 
     # 3B. Mid-range Super Whiff-Punish when Ryu commits to an attack/special and Ken has full Super!
@@ -497,8 +495,9 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
             ("cr.MK xx HADOUKEN -> GUARD", crmk_xx_hadouken("hp") + block(14), 22),
             ("WALK -> cr.MK -> GUARD", walk_crmk() + block(12), 18),
             ("BLOCK -> MAX SWEEP -> GUARD", block(10) + sweep() + block(14), 24),
-            ("LOW CHAIN -> HADOUKEN -> GUARD", low_chain_hadouken() + block(14), 24),
         ]
+        if dx <= 105:
+            candidates.append(("LOW CHAIN -> HADOUKEN -> GUARD", low_chain_hadouken() + block(14), 24))
         if (stance == "rushdown" or lead <= -20) and dx <= 125:
             candidates.append(("CROSS-UP j.MK -> cr.MK xx HADOUKEN", crossup_mk_hadouken() + block(14), 42))
         label, core, commit = selector.choose(candidates, move_count)
