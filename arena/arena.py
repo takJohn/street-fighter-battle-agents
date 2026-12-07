@@ -18,6 +18,11 @@ ROOT = Path(__file__).resolve().parent
 DEFAULT_ROM = Path.home() / "Downloads/Emulation/tiny-best-set-go/tiny-best-set-go-games/Roms/ARCADE/sf2.zip"
 KEYS = "left right up down lp mp hp lk mk hk".split()
 BITS = {key: 1 << i for i, key in enumerate(KEYS)}
+CHARACTERS = {
+    0: "ryu", 1: "ehonda", 2: "blanka", 3: "guile", 4: "ken", 5: "chunli",
+    6: "zangief", 7: "dhalsim", 8: "mbison", 9: "sagat", 10: "balrog", 11: "vega",
+    12: "cammy", 13: "thawk", 14: "feilong", 15: "deejay", 16: "akuma",
+}
 
 
 def inputs(mask):
@@ -51,16 +56,29 @@ def observation(line):
     frame, epoch, rnd = map(int, values[:3])
     hp_clock, w1, w2 = map(int, values[4:7])
     players = []
-    for start in (7, 14):
+    for idx, start in enumerate((7, 14)):
         x, y, hp, face, mode, sub, mask = map(int, values[start:start + 7])
-        prior = values[21+len(players)]
+        prior = values[21+idx]
         history = [] if prior=="-" else [inputs(int(m)) for m in prior.split(",")]
-        players.append(dict(input_history=history, x=x, y=y, health=hp, facing="right" if face else "left",
-                            action_state=[mode, sub], last_inputs=inputs(mask)))
+        player_data = dict(input_history=history, x=x, y=y, health=hp, facing="right" if face else "left",
+                           action_state=[mode, sub], last_inputs=inputs(mask))
         if len(values) >= 25:
-            players[-1]["dizzy"] = values[22 + len(players)] == "1"
+            player_data["dizzy"] = values[23 + idx] == "1"
+        if len(values) >= 27:
+            cid, sup = map(int, values[25 + idx].split(","))
+            player_data.update(
+                character=CHARACTERS.get(cid, str(cid)) if cid >= 0 else "unknown",
+                super_meter=sup,
+                super_ready=(sup >= 48),
+            )
+        players.append(player_data)
+    projectiles = []
+    if len(values) >= 28 and values[27] != "-":
+        for item in values[27].split(","):
+            px, py, pdir = map(int, item.split(":"))
+            projectiles.append(dict(x=px, y=py, direction="right" if pdir else "left"))
     return dict(frame=frame, epoch=epoch, round=rnd, phase=values[3],
-                clock=hp_clock, wins=[w1, w2], players=players)
+                clock=hp_clock, wins=[w1, w2], players=players, projectiles=projectiles)
 
 
 class Conflict(Exception):

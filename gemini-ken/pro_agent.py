@@ -219,37 +219,19 @@ def block(frames=18):
     return [step(frames, "down", "back")]
 
 
-class FireballTracker:
-    def __init__(self):
-        self.reset()
-
-    def reset(self):
-        self.active = False
-        self.x = 0.0
-        self.dir = 1
-        self.speed = 4.6
-        self.spawn_frame = -999
-
-    def update(self, frame, opp, me):
-        inp = set(opp.get("last_inputs") or [])
-        opp_mode = opp.get("action_state", [0, 0])[0]
-        if opp["y"] <= 45 and (frame - self.spawn_frame) > 26:
-            if ("hp" in inp or "mp" in inp or "lp" in inp) or (opp_mode == 10 and abs(me["x"] - opp["x"]) > 110):
-                self.active = True
-                self.dir = 1 if opp["facing"] == "right" else -1
-                self.x = float(opp["x"] + self.dir * 32)
-                self.speed = 4.8 if "hp" in inp else (3.8 if "mp" in inp else 3.2)
-                self.spawn_frame = frame
-
-        if self.active:
-            age = frame - self.spawn_frame
-            cur_x = self.x + self.dir * self.speed * age
-            passed = (self.dir == 1 and cur_x > me["x"] + 30) or (self.dir == -1 and cur_x < me["x"] - 30)
-            if passed or age > 95:
-                self.active = False
-                return None
-            return abs(me["x"] - cur_x)
-        return None
+def incoming_projectile_dist(state, me):
+    """Exact on-screen pixel distance to the closest incoming projectile (zero input-reading!)."""
+    best = None
+    mx = me["x"]
+    for p in state.get("projectiles") or []:
+        px, pdir = p["x"], p["direction"]
+        # Moving toward me?
+        approaching = (pdir == "right" and px <= mx + 20) or (pdir == "left" and px >= mx - 20)
+        if approaching:
+            d = abs(mx - px)
+            if best is None or d < best:
+                best = d
+    return best
 
 
 class AdaptiveSelector:
@@ -283,7 +265,7 @@ class AdaptiveSelector:
         return best
 
 
-def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, tracker, opp_dp_falling, opp_dp_rising, opp_dizzy):
+def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy):
     horizon = state.get("horizon", 240)
     mode = state.get("mode", "live")
     opp, me = state["players"][0], state["players"][1]
@@ -292,18 +274,22 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, trac
     me_air = me["y"] > 45
     opp_mode = opp.get("action_state", [0, 0])[0]
     lead = me["health"] - opp["health"]
+    super_ready = bool(me.get("super_ready", False))
 
     # 0. DIZZY MAX-DAMAGE PUNISH: Opponent is stunned on the ground -> blow up 50%+ of their life bar!
     if opp_dizzy and dx <= 155 and not me_air:
         if dx <= 75:
-            label, core, commit = "DIZZY MAX PUNISH -> st.HP xx SHORYUREPPA", dizzy_max_punish_close() + block(16), 38
+            if super_ready:
+                label, core, commit = "DIZZY MAX PUNISH -> st.HP xx SHORYUREPPA [SUPER!]", dizzy_max_punish_close() + block(16), 38
+            else:
+                label, core, commit = "DIZZY MAX PUNISH -> st.HP xx FLAMING DP", max_dp_punish() + block(16), 32
         else:
             label, core, commit = "DIZZY MAX PUNISH -> j.HK cr.MK xx SHORYUREPPA", dizzy_max_punish_mid() + block(16), 54
 
     # 0A. Opponent is FALLING out of a whiffed/blocked Dragon Punch -> MAX DAMAGE PUNISH on landing!
     elif opp_dp_falling and dx < 105 and not me_air:
-        if move_count % 2 == 0:
-            label, core, commit = "MAX DP WHIFF PUNISH -> cr.MK xx SHORYUREPPA", [step(4, "forward")] + crmk_xx_shoryureppa() + block(18), 34
+        if super_ready:
+            label, core, commit = "MAX DP WHIFF PUNISH -> cr.MK xx SHORYUREPPA [SUPER!]", [step(4, "forward")] + crmk_xx_shoryureppa() + block(18), 34
         else:
             label, core, commit = "MAX DP WHIFF PUNISH -> st.HP xx FLAMING DP", max_dp_punish() + block(18), 32
 
@@ -313,8 +299,8 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, trac
 
     # 0C. CHIP-KILL MODE (opp.health <= 8): Never let a 1-HP opponent survive!
     elif opp["health"] <= 8 and not me_air and not opp_air:
-        if dx <= 75:
-            label, core, commit = "CHIP KILL -> cr.MK xx SHORYUREPPA", crmk_xx_shoryureppa() + block(18), 30
+        if dx <= 75 and super_ready:
+            label, core, commit = "CHIP KILL -> cr.MK xx SHORYUREPPA [SUPER!]", crmk_xx_shoryureppa() + block(18), 30
         else:
             label, core, commit = "CHIP KILL -> FAST HP HADOUKEN", hadouken("hp") + block(20), 26
 
@@ -322,7 +308,7 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, trac
     elif opp_air and opp_mode == 4 and dx < 105 and not me_air:
         label, core, commit = "ANTI-AIR MP SHORYUKEN", dp("mp") + block(18), 26
 
-    # 2. Post-blockstun: at range, steal space & IMMEDIATELY guard (don't throw a slow Ken fireball into Ryu's next one!)
+    # 2. Post-blockstun: at range, steal space & IMMEDIATELY guard
     elif just_exited_blockstun and not me_air:
         if dx > 140:
             label, core, commit = "POST-BLOCK STEP -> GUARD", [step(10, "forward")] + block(16), 24
@@ -331,18 +317,14 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, trac
         else:
             label, core, commit = "POST-BLOCK cr.MK xx HADOUKEN", crmk_xx_hadouken("hp") + block(18), 26
 
-    # 3. Incoming fireball reaction:
-    #    - Close fireball about to hit (fb_dist <= 48) at mid/close or low HP: LP SHORYUKEN invincibility right through it!
-    #    - Far (dx > 190): SAFE FORWARD JUMP over the fireball
-    #    - Mid-far (100..185): FRESH FIREBALL JUMP PUNISH
+    # 3. REAL ON-SCREEN PROJECTILE REACTION (exact RAM x/y/direction — zero guessing!)
     elif fb_dist is not None and not me_air:
-        fb_age = state.get("frame", 0) - tracker.spawn_frame
-        if fb_dist <= 48 and dx <= 115:
+        if fb_dist <= 52 and dx <= 115:
             label, core, commit = "LP DP THROUGH FIREBALL (I-FRAMES)", dp("lp") + block(16), 24
-        elif dx > 190 and 85 <= fb_dist <= 170 and fb_age <= 32:
+        elif dx > 185 and 75 <= fb_dist <= 165:
             label, core, commit = "FORWARD JUMP OVER FAR FIREBALL", escape_corner_jump_fb(), 42
-        elif 100 <= dx <= 185 and 75 <= fb_dist <= 145 and fb_age <= 22:
-            label, core, commit = "FRESH FIREBALL JUMP PUNISH -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(18), 52
+        elif 95 <= dx <= 185 and 65 <= fb_dist <= 140:
+            label, core, commit = "FIREBALL JUMP PUNISH -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(18), 52
         else:
             label, core, commit = "BLOCK FIREBALL -> STEP -> GUARD", block(14) + [step(10, "forward")] + block(14), 34
 
@@ -405,12 +387,9 @@ def main():
     prev_hp = [144, 144]
     prev_me_mode = 0
     prev_opp_y = 40
-    prev_opp_x = 552
-    opp_stun_frames = 0
-    tracker = FireballTracker()
     selector = AdaptiveSelector()
 
-    print(f"Adaptive Hybrid Gemini ST Ken (/events stream | action_state + live EV) connecting to {URL}...", flush=True)
+    print(f"Adaptive Hybrid Gemini ST Ken (real projectiles + Super + dizzy) connecting to {URL}...", flush=True)
 
     while True:
         try:
@@ -437,7 +416,6 @@ def main():
                     if epoch == 0 or phase != "fighting":
                         busy_until_frame = 0
                         current_label = ""
-                        tracker.reset()
                         continue
 
                     opp, me = state["players"][0], state["players"][1]
@@ -447,7 +425,7 @@ def main():
                         current_label = ""
                         prev_hp = [opp["health"], me["health"]]
                         prev_me_mode = me.get("action_state", [0, 0])[0]
-                        tracker.reset()
+                        prev_opp_y = opp["y"]
 
                     # Live damage tracking for adaptive tactic scoring
                     dealt = max(0, prev_hp[0] - opp["health"])
@@ -462,26 +440,19 @@ def main():
                     prev_me_mode = me_mode
 
                     opp_y = opp["y"]
-                    opp_x = opp["x"]
                     opp_falling = opp_y < prev_opp_y
                     opp_rising = opp_y > prev_opp_y
-                    # Detect dizzy (opponent stuck standing in hit/stun state mode 12 on the ground without moving)
-                    if opp_mode == 12 and opp_y == 40 and opp_x == prev_opp_x:
-                        opp_stun_frames += 1
-                    else:
-                        opp_stun_frames = 0
                     prev_opp_y = opp_y
-                    prev_opp_x = opp_x
 
-                    dx = abs(me["x"] - opp_x)
+                    dx = abs(me["x"] - opp["x"])
                     opp_air = opp_y > 75
                     me_air = me["y"] > 45
-                    fb_dist = tracker.update(frame, opp, me)
+                    fb_dist = incoming_projectile_dist(state, me)
 
-                    # Detect opponent Dragon Punch (special state mode 10/12 while airborne)
+                    # Detect opponent Dragon Punch (special state mode 10/12 while airborne) & real dizzy flag
                     opp_dp_rising = (opp_mode in (10, 12) and opp_y > 60 and opp_rising)
                     opp_dp_falling = (opp_mode in (10, 12) and 42 <= opp_y <= 90 and opp_falling)
-                    opp_dizzy = (opp_stun_frames >= 18)
+                    opp_dizzy = bool(opp.get("dizzy", False))
 
                     emergency_dizzy = (
                         opp_dizzy
@@ -506,7 +477,7 @@ def main():
                     emergency_fb = (
                         fb_dist is not None
                         and not me_air
-                        and ((fb_dist <= 48 and dx <= 115) or (dx > 95 and 85 <= fb_dist <= 165))
+                        and ((fb_dist <= 52 and dx <= 115) or (dx > 95 and 65 <= fb_dist <= 165))
                         and "FIREBALL" not in current_label
                         and "HADOUKEN" not in current_label
                         and (busy_until_frame - frame) > 10
@@ -516,7 +487,7 @@ def main():
 
                     move_count += 1
                     label, steps, commit = decide_ken(
-                        state, move_count, fb_dist, selector, just_exited_blockstun, tracker, opp_dp_falling, opp_dp_rising, opp_dizzy
+                        state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy
                     )
 
                     try:
@@ -524,10 +495,11 @@ def main():
                         busy_until_frame = frame + commit
                         current_label = label
                         fb_tag = f" fb={int(fb_dist)}" if fb_dist is not None else ""
+                        sup_tag = f" sup={me.get('super_meter', 0)}"
                         print(
                             f"[F{frame} R{rnd} t={state['clock']} m={me_mode}] "
                             f"P1(hp={opp['health']},x={opp['x']},y={opp['y']}) vs "
-                            f"P2(hp={me['health']},x={me['x']},y={me['y']}) dx={dx}{fb_tag} wins={state['wins']} -> {label}",
+                            f"P2(hp={me['health']},x={me['x']},y={me['y']}) dx={dx}{fb_tag}{sup_tag} wins={state['wins']} -> {label}",
                             flush=True,
                         )
                     except HTTPError as e:

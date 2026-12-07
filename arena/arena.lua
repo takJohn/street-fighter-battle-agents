@@ -5,11 +5,11 @@ local turns = os.getenv("SF2_MODE") == "turn"
 local live = os.getenv("SF2_MODE") == "live"
 local machine = manager.machine
 local PROFILES = {
-    sf2      = { p1 = 0xff83c6, p2 = 0xff86c6, clock = 0xff8ace },
-    ssf2t    = { p1 = 0xff844e, p2 = 0xff884e, clock = 0xff8dce },
-    ssf2tu   = { p1 = 0xff844e, p2 = 0xff884e, clock = 0xff8dce },
-    ssf2xj   = { p1 = 0xff844e, p2 = 0xff884e, clock = 0xff8dce },
-    ssf2xjr1 = { p1 = 0xff844e, p2 = 0xff884e, clock = 0xff8dce },
+    sf2      = { p1 = 0xff83c6, p2 = 0xff86c6, clock = 0xff8ace, proj_base = 0xff938a, proj_stride = 0xc0, proj_count = 8, char_off = 0x291, super_off = nil,   dizzy_off = nil },
+    ssf2t    = { p1 = 0xff844e, p2 = 0xff884e, clock = 0xff8dce, proj_base = 0xff97a2, proj_stride = 0xc0, proj_count = 8, char_off = 0x391, super_off = 0x2b4, dizzy_off = 0x1f2 },
+    ssf2tu   = { p1 = 0xff844e, p2 = 0xff884e, clock = 0xff8dce, proj_base = 0xff97a2, proj_stride = 0xc0, proj_count = 8, char_off = 0x391, super_off = 0x2b4, dizzy_off = 0x1f2 },
+    ssf2xj   = { p1 = 0xff844e, p2 = 0xff884e, clock = 0xff8dce, proj_base = 0xff97a2, proj_stride = 0xc0, proj_count = 8, char_off = 0x391, super_off = 0x2b4, dizzy_off = 0x1f2 },
+    ssf2xjr1 = { p1 = 0xff844e, p2 = 0xff884e, clock = 0xff8dce, proj_base = 0xff97a2, proj_stride = 0xc0, proj_count = 8, char_off = 0x391, super_off = 0x2b4, dizzy_off = 0x1f2 },
 }
 local profile = assert(PROFILES[machine.system.name], "Unsupported driver: " .. tostring(machine.system.name))
 local mem = machine.devices[":maincpu"].spaces["program"]
@@ -46,9 +46,29 @@ end
 
 local function fighter(base)
     local hp=mem:read_i16(base+0x2a)
+    local cid = profile.char_off and mem:read_u8(base+profile.char_off) or -1
+    local sup = profile.super_off and mem:read_u8(base+profile.super_off) or 0
+    local diz = profile.dizzy_off and (mem:read_u8(base+profile.dizzy_off) > 0 and 1 or 0) or 0
     return {x=mem:read_i16(base+6), y=mem:read_i16(base+10),
             hp=math.max(0, math.min(144,hp)), raw_hp=hp, face=mem:read_u8(base+0x12),
-            mode=mem:read_u8(base+3), sub=mem:read_u8(base+4)}
+            mode=mem:read_u8(base+3), sub=mem:read_u8(base+4),
+            cid=cid, super=sup, dizzy=diz}
+end
+local function read_projectiles(rc)
+    local list = {}
+    if not profile.proj_base then return "-" end
+    for i = 0, profile.proj_count - 1 do
+        local addr = profile.proj_base + i * profile.proj_stride
+        local active = mem:read_u8(addr)
+        local state = mem:read_u8(addr + 2)
+        if active ~= 0 and state > 0 then
+            local px = mem:read_i16(addr + 6)
+            local py = mem:read_i16(addr + 10)
+            local pdir = (mem:read_u8(addr + 0x12) == rc) and 1 or 0
+            list[#list + 1] = px .. ":" .. py .. ":" .. pdir
+        end
+    end
+    return #list > 0 and table.concat(list, ",") or "-"
 end
 local frame,epoch,round=0,0,0
 local total_rounds=0
@@ -106,13 +126,17 @@ local function snapshot(a,b,time)
         for _,n in ipairs({v.x,v.y,v.hp,(v.face==right_code and 1 or 0),v.mode,v.sub,applied[p]}) do row[#row+1]=n end
     end
     for p=1,2 do row[#row+1]=#history[p]>0 and table.concat(history[p],",") or "-" end
-    if machine.system.name=="ssf2t" then
+    if machine.system.name=="ssf2t" or machine.system.name=="ssf2tu" or machine.system.name=="ssf2xj" or machine.system.name=="ssf2xjr1" then
         -- Standing dizzy animation. The flag alone is also set during the fall.
         for _,entry in ipairs({{a,profile.p1},{b,profile.p2}}) do
             local v,base=entry[1],entry[2]
             row[#row+1]=(v.mode==14 and v.sub==8 and mem:read_u8(base+0x1f0)~=0) and 1 or 0
         end
+    else
+        row[#row+1]=0; row[#row+1]=0
     end
+    for _,v in ipairs({a,b}) do row[#row+1]=v.cid..","..v.super end
+    row[#row+1]=read_projectiles(right_code)
     write("obs-"..epoch,table.concat(row," ")); history={{},{}}
 end
 -- Both seats cross the same frame boundary via one atomically replaced packet.
