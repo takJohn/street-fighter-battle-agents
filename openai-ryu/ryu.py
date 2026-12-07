@@ -44,9 +44,17 @@ class CoachBridge:
         self._last_emit = 0
         self.last_observation = None
         self.close_damage = 0
+        self.tactic_stats = {}
+        self.active_tactic = None
+        self.last_health = None
         self.dx_samples = []
         self.opp_proj_frames = 0
         self.opp_jump_frames = 0
+
+    def record_tactic(self, name):
+        self.active_tactic = name
+        stats = self.tactic_stats.setdefault(name, dict(name=name, uses=0, net=0))
+        stats["uses"] += 1
 
     def poll_strategy(self):
         try:
@@ -66,12 +74,24 @@ class CoachBridge:
         observation = (state["round"], state["phase"], state["frame"] if not force else None)
         if observation == self.last_observation:
             return
+        if self.last_observation is None or self.last_observation[0] != state["round"] or (
+                self.last_observation[1] != "fighting" and state["phase"] == "fighting"):
+            self.tactic_stats.clear()
+            self.active_tactic = None
+            self.last_health = None
+            self._last_emit = state["frame"] - 90
         self.last_observation = observation
         self.close_damage += close_damage
         players = state.get("players") or []
         if len(players) < 2:
             return
         ryu, opp = players[0], players[1]
+        health = (ryu["health"], opp["health"])
+        if self.active_tactic and self.last_health:
+            damage_dealt = max(0, self.last_health[1] - health[1])
+            damage_taken = max(0, self.last_health[0] - health[0])
+            self.tactic_stats[self.active_tactic]["net"] += damage_dealt - damage_taken
+        self.last_health = health
         dx = abs(ryu["x"] - opp["x"])
         self.dx_samples.append(dx)
         if incoming_projectile_dist(state, ryu) is not None:
@@ -82,7 +102,11 @@ class CoachBridge:
         if not force and (frame - self._last_emit) < 90:
             return
         self._last_emit = frame
+        ranked = sorted(self.tactic_stats.values(), key=lambda t: t["net"], reverse=True)
         feed = {
+            "active_tactic": self.active_tactic,
+            "top_tactics": ranked[:3],
+            "worst_tactics": [t for t in reversed(ranked) if t["net"] < 0][:2],
             "frame": frame,
             "round": state.get("round", 0),
             "phase": state.get("phase"),
@@ -132,6 +156,9 @@ class RyuStrategy:
         return damage
 
     def choose_move(self, state, coach_strat=None):
+        return self.choose_tactic(state, coach_strat)[1]
+
+    def choose_tactic(self, state, coach_strat=None):
         self.observe_hit(state)
 
         ryu, opponent = state["players"]
@@ -143,31 +170,31 @@ class RyuStrategy:
 
         if opponent.get("dizzy"):
             if ryu["action_state"][0] not in (0, 2, 6):
-                return [(2, "")]
+                return "Wait for dizzy punish", [(2, "")]
             if 145 <= gap <= 170:
                 # Deep jumping roundhouse, standing fierce, fierce Hadoken.
-                return [(3, "up forward"), (28, ""), (3, "hk"), (18, ""),
+                return "Dizzy jump-in combo", [(3, "up forward"), (28, ""), (3, "hk"), (18, ""),
                         (2, "hp"), (2, "down"), (2, "down forward"),
                         (3, "forward hp"), (12, "down back")]
             if gap <= 42:
-                return grounded_combo("hp")
-            return [(4, "forward")]
+                return "Dizzy fierce combo", grounded_combo("hp")
+            return "Approach dizzy opponent", [(4, "forward")]
         if opponent["y"] > ryu["y"] + 12 and gap < 85:
-            return [(2, "forward"), (2, "down"), (4, "down forward hp"), (8, "back")]
+            return "Anti-air uppercut", [(2, "forward"), (2, "down"), (4, "down forward hp"), (8, "back")]
         if state["frame"] < self.block_until and gap <= 85:
-            return [(min(4, self.block_until - state["frame"]), "down back")]
+            return "Guard close pressure", [(min(4, self.block_until - state["frame"]), "down back")]
         # At long range, check again after a short guard. Even rushdown
         # should respect an approaching fireball once it is too close to jump.
         if gap >= 90 and fb_dist is not None and fb_dist <= 95:
-            return [(3, "down back")]
+            return "Block projectile", [(3, "down back")]
         if ryu.get("super_ready") and gap >= 90 and opponent["health"] <= 40:
-            return super_hadouken()
+            return "Super Hadoken", super_hadouken()
         if fb_dist is not None and stance == "anti_fireball" and 70 <= fb_dist <= 145 and jump_bias >= 0.45:
-            return [(6, "up forward"), (16, "forward"), (8, "hk"), (12, "down back")]
+            return "Jump over projectile", [(6, "up forward"), (16, "forward"), (8, "hk"), (12, "down back")]
         if gap <= 35:
-            return grounded_combo("mp")
+            return "Close punch combo", grounded_combo("mp")
         if gap <= 65:
-            return grounded_combo("mk")
+            return "Low kick combo", grounded_combo("mk")
 
         ahead = ryu["health"] > opponent["health"]
         # Recheck frequently during guard so a jump-in can take priority.
@@ -180,18 +207,18 @@ class RyuStrategy:
                 guard_bonus -= 14
             if elapsed < max(18, self.guard_frames + guard_bonus):
                 if stance == "rushdown" and gap > 140 and fb_dist is None:
-                    return [(4, "forward")]
-                return [(4, "down back")]
+                    return "Advance behind fireball", [(4, "forward")]
+                return "Guard after fireball", [(4, "down back")]
 
         if gap < 125:
             if (ahead and stance != "rushdown") or stance in ("turtle", "bait_dp"):
-                return [(4, "down back")]
-            return [(4, "forward"), (4, "down back")]
+                return "Hold ground", [(4, "down back")]
+            return "Walk and block", [(4, "forward"), (4, "down back")]
 
         self.last_fireball = state["frame"]
         lo, hi = (30, 42) if (stance == "zoning" or fb_bias >= 0.70) else (40, 52)
         self.guard_frames = random.randint(lo, hi)
-        return [(2, "down"), (2, "down forward"), (3, "forward hp"), (4, "down back")]
+        return "Hadoken", [(2, "down"), (2, "down forward"), (3, "forward hp"), (4, "down back")]
 
 
 def play(session, coach_folder=ROOT, rematch=False):
@@ -228,11 +255,12 @@ def play(session, coach_folder=ROOT, rematch=False):
             next_frame = state["frame"]
         if state["frame"] < next_frame or mailbox.exists():
             continue
-        move = strategy.choose_move(state, coach_strat)
+        name, move = strategy.choose_tactic(state, coach_strat)
         steps = [dict(frames=count, keys=keys.split()) for count, keys in move]
         packet = session / "ryu.tmp"
         packet.write_text(json.dumps(dict(epoch=state["epoch"], steps=steps)))
         packet.replace(mailbox)
+        coach.record_tactic(name)
         next_frame = state["frame"] + sum(count for count, _ in move)
 
 

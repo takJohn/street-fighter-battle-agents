@@ -305,7 +305,15 @@ function renderTelemetry(feed) {
     if ((feed.top_tactics || []).slice(0, 3).some(x => x.name === t.name)) continue;
     rows.push(`<div class="tactic-row"><span>⚠ ${t.name} (${t.uses}x)</span><span class="ev-neg">${t.net}</span></div>`);
   }
-  if (rows.length) $('tel-list').innerHTML = rows.join('');
+  $('tel-list').innerHTML = rows.join('');
+  if (feed.active_tactic) {
+    const active = document.createElement('div');
+    active.className = 'tactic-row';
+    active.textContent = 'Current: ' + feed.active_tactic;
+    $('tel-list').prepend(active);
+  } else if (!rows.length) {
+    $('tel-list').textContent = 'Waiting for the first tactic…';
+  }
 }
 
 function logEvent(text, cls = '') {

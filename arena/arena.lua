@@ -101,22 +101,36 @@ local function command(id)
     end
     write("used-"..id,packet or ""); index=1; drive()
 end
+local previous_time, timeout_hp
 local function update(a,b,time,game_state)
     if phase~="fighting" then
         if (game_state==8 or game_state==10) and time==99 and a.hp==144 and b.hp==144 then
             phase="fighting"; round=round+1
+            timeout_hp=nil
+            previous_time=time
         end
-    -- Keep driving both seats until the game enters the round-end sequence.
-    -- State 10 is combat. State 12 is the game's end-of-round sequence.
-    elseif game_state==12 then
+    else
+        -- The fighters' RAM can change between time-up and the result screen.
+        if previous_time==1 and time==0 then timeout_hp={a.hp,b.hp} end
+        previous_time=time
+    end
+    if timeout_hp then
+        a.hp,b.hp=timeout_hp[1],timeout_hp[2]
+        time=0
+    end
+    -- Confirm the round only when the game enters its round-end sequence.
+    if phase=="fighting" and game_state==12 then
         local winner=0
-        if a.raw_hp~=b.raw_hp then winner=(a.raw_hp>b.raw_hp) and 1 or 2 end
+        local h1,h2=a.raw_hp,b.raw_hp
+        if timeout_hp then h1,h2=a.hp,b.hp end
+        if h1~=h2 then winner=(h1>h2) and 1 or 2 end
         if winner>0 then wins[winner]=wins[winner]+1 end
         phase="between_rounds"
         total_rounds=total_rounds+1
         write("round-"..total_rounds,table.concat({frame,round,winner,a.hp,b.hp,time,wins[1],wins[2]}," "))
         if wins[1]>=2 or wins[2]>=2 then phase="complete" end
     end
+    return time
 end
 local history={{},{}}
 local right_code=nil
@@ -182,7 +196,7 @@ local function tick()
     local clock=mem:read_u8(profile.clock)
     local time=math.floor(clock/16)*10+clock%16
     local prior_phase=phase
-    update(a,b,time,mem:read_u16(0xff8008))
+    time=update(a,b,time,mem:read_u16(0xff8008))
     if round==0 then return end
     if right_code==nil then right_code=(a.x<=b.x and a.face or b.face) end
     if not first_window then

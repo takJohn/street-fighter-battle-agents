@@ -123,7 +123,10 @@ def _read_scoped_json(filename, scope="spectator"):
     root = Path(__file__).resolve().parent.parent
     targets = []
     if scope in ("spectator", "p1"):
-        targets.append(("p1", f"openai-ryu/{filename}"))
+        folder = session / "ryu-coach"
+        if not folder.is_dir():
+            folder = root / "openai-ryu"
+        targets.append(("p1", folder / filename))
     if scope in ("spectator", "p2"):
         targets.append(("p2", f"gemini-ken/{filename}"))
     out = {}
