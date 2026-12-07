@@ -80,6 +80,17 @@ def crmk_xx_flaming_dp():
     ]
 
 
+def max_dp_punish():
+    """Massive punish on a whiffed/blocked Dragon Punch landing: walk in -> close st.HP xx Flaming HP DP!"""
+    return [
+        step(4, "forward"),
+        step(4, "hp"),
+        step(2, "forward"),
+        step(2, "down"),
+        step(4, "down", "forward", "hp"),
+    ]
+
+
 def sthp_xx_flaming_dp():
     return [
         step(4, "hp"),
@@ -230,19 +241,26 @@ class AdaptiveSelector:
         return best
 
 
-def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun):
+def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, tracker, opp_dp_falling, opp_dp_rising):
     horizon = state.get("horizon", 240)
     mode = state.get("mode", "live")
     opp, me = state["players"][0], state["players"][1]
     dx = abs(me["x"] - opp["x"])
     opp_air = opp["y"] > 75
     me_air = me["y"] > 45
-    me_mode = me.get("action_state", [0, 0])[0]
     opp_mode = opp.get("action_state", [0, 0])[0]
     lead = me["health"] - opp["health"]
 
-    # 1. Clean Anti-Air MP Shoryuken on jump-ins (+32 to +40 net in sparring!)
-    if opp_air and dx < 105 and not me_air:
+    # 0A. Opponent is FALLING out of a whiffed/blocked Dragon Punch -> MAX DAMAGE PUNISH on landing!
+    if opp_dp_falling and dx < 105 and not me_air:
+        label, core, commit = "MAX DP WHIFF PUNISH -> st.HP xx FLAMING DP", max_dp_punish() + block(18), 32
+
+    # 0B. Opponent is RISING in an invincible Dragon Punch -> wait & block, don't trade into invincibility!
+    elif opp_dp_rising and dx < 105 and not me_air:
+        label, core, commit = "WAIT OUT DP -> READY PUNISH", block(10), 8
+
+    # 1. Clean Anti-Air MP Shoryuken on normal jump-ins (opp_mode == 4)
+    elif opp_air and opp_mode == 4 and dx < 105 and not me_air:
         label, core, commit = "ANTI-AIR MP SHORYUKEN", dp("mp") + block(18), 26
 
     # 2. Post-blockstun: at range, steal space & IMMEDIATELY guard (don't throw a slow Ken fireball into Ryu's next one!)
@@ -255,47 +273,51 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun):
             label, core, commit = "POST-BLOCK cr.MK xx HADOUKEN", crmk_xx_hadouken("hp") + block(18), 26
 
     # 3. Incoming fireball reaction:
-    #    - Far (dx > 190): SAFE FORWARD JUMP over the fireball (0 chip, cuts dx 303 -> 170 in one leap!)
-    #    - Mid-far (100..190): FORWARD JUMP PUNISH straight onto their head (j.HK -> cr.MK xx Flaming DP!)
-    elif fb_dist is not None and not me_air and dx > 95:
-        if dx > 190 and 85 <= fb_dist <= 170:
+    #    - Close fireball about to hit (fb_dist <= 48) at mid/close or low HP: LP SHORYUKEN invincibility right through it!
+    #    - Far (dx > 190): SAFE FORWARD JUMP over the fireball
+    #    - Mid-far (100..185): FRESH FIREBALL JUMP PUNISH
+    elif fb_dist is not None and not me_air:
+        fb_age = state.get("frame", 0) - tracker.spawn_frame
+        if fb_dist <= 48 and dx <= 115:
+            label, core, commit = "LP DP THROUGH FIREBALL (I-FRAMES)", dp("lp") + block(16), 24
+        elif dx > 190 and 85 <= fb_dist <= 170 and fb_age <= 32:
             label, core, commit = "FORWARD JUMP OVER FAR FIREBALL", escape_corner_jump_fb(), 42
-        elif 95 < dx <= 190 and 70 <= fb_dist <= 155:
-            label, core, commit = "JUMP OVER FIREBALL -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(16), 52
+        elif 100 <= dx <= 185 and 75 <= fb_dist <= 145 and fb_age <= 22:
+            label, core, commit = "FRESH FIREBALL JUMP PUNISH -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(18), 52
         else:
             label, core, commit = "BLOCK FIREBALL -> STEP -> GUARD", block(14) + [step(10, "forward")] + block(14), 34
 
-    # 4. Far range (dx > 155): Close distance safely instead of trading full-screen fireballs with Ryu!
+    # 4. Far range (dx > 155): Safe approach + fireball check (no blind jumps!)
     elif dx > 155:
         candidates = [
-            ("FORWARD JUMP IN (CLOSE GAP)", escape_corner_jump_fb(), 42),
             ("BLOCK -> STEP IN -> GUARD", block(12) + [step(14, "forward")] + block(14), 36),
+            ("BLK -> HP HADOUKEN -> GUARD", block(10) + hadouken("hp") + block(20), 32),
             ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(12) + [step(12, "forward")] + block(12), 40),
         ]
         label, core, commit = selector.choose(candidates, move_count)
 
-    # 7. Mid range (65 <= dx <= 150): Adaptive Hybrid Ken — footsies, fireballs, cross-ups, Tatsus
+    # 5. Mid range (65 <= dx <= 155): High-EV footsies + safe pressure
     elif dx >= 65:
         candidates = [
-            ("cr.MK xx HADOUKEN -> GUARD", crmk_xx_hadouken("hp") + block(18), 28),
-            ("BLOCK -> HP HADOUKEN -> GUARD", block(14) + hadouken("hp") + block(18), 36),
-            ("STEP IN -> cr.MK xx HK TATSU", [step(8, "forward")] + crmk_xx_tatsu() + block(18), 30),
-            ("STEP KICK (f+MK) -> SWEEP", [step(4, "forward", "mk"), step(8)] + sweep() + block(18), 28),
+            ("cr.MK xx HADOUKEN -> GUARD", crmk_xx_hadouken("hp") + block(20), 28),
+            ("BLOCK -> HP HADOUKEN -> GUARD", block(14) + hadouken("hp") + block(20), 36),
+            ("BLOCK -> MAX SWEEP -> GUARD", block(14) + sweep() + block(20), 34),
+            ("STEP IN -> cr.MK xx HK TATSU", [step(6, "forward")] + crmk_xx_tatsu() + block(18), 30),
         ]
-        if lead <= 20:
+        if lead <= 10:
             candidates.append(("CROSS-UP j.MK -> cr.MK xx HK TATSU", crossup_mk_tatsu() + block(18), 50))
         label, core, commit = selector.choose(candidates, move_count)
 
-    # 8. Close range (dx < 65): Adaptive Rushdown Ken — throws, confirms, flaming DPs, tight guard
+    # 6. Close range (dx < 65): Bait Codex's DP with guard FIRST, then blow up the recovery!
     else:
         candidates = [
-            ("BLOCK -> cr.LP -> cr.MK xx HADOUKEN", block(14) + low_chain_hadouken() + block(18), 38),
-            ("cr.LK -> cr.LP -> cr.MK xx HK TATSU", low_chain_tatsu() + block(18), 34),
-            ("close st.HP xx FLAMING SHORYUKEN", sthp_xx_flaming_dp() + block(18), 28),
-            ("BLOCK -> REVERSAL MP DP", block(16) + dp("mp") + block(18), 36),
+            ("BAIT GUARD -> cr.MK xx HADOUKEN", block(16) + crmk_xx_hadouken("hp") + block(20), 38),
+            ("BAIT GUARD -> st.HP xx FLAMING DP", block(18) + sthp_xx_flaming_dp() + block(20), 42),
+            ("BAIT GUARD -> LOW CHAIN TATSU", block(14) + low_chain_tatsu() + block(20), 42),
+            ("BAIT GUARD -> SWEEP -> GUARD", block(16) + sweep() + block(20), 36),
         ]
-        if dx <= 48:
-            candidates.append(("MK ROLLING THROW -> OKI", mk_throw() + block(14) + [step(8, "forward")], 26))
+        if dx <= 46:
+            candidates.append(("BAIT GUARD -> MK ROLLING THROW", block(12) + mk_throw() + block(18), 30))
         label, core, commit = selector.choose(candidates, move_count)
 
     plan = list(core)
@@ -323,6 +345,7 @@ def main():
     reported_complete_epoch = -1
     prev_hp = [144, 144]
     prev_me_mode = 0
+    prev_opp_y = 40
     tracker = FireballTracker()
     selector = AdaptiveSelector()
 
@@ -379,16 +402,33 @@ def main():
                     prev_hp = [opp["health"], me["health"]]
 
                     me_mode = me.get("action_state", [0, 0])[0]
+                    opp_mode = opp.get("action_state", [0, 0])[0]
                     just_exited_blockstun = (prev_me_mode == 14 and me_mode in (0, 2))
                     prev_me_mode = me_mode
 
+                    opp_y = opp["y"]
+                    opp_falling = opp_y < prev_opp_y
+                    opp_rising = opp_y > prev_opp_y
+                    prev_opp_y = opp_y
+
                     dx = abs(me["x"] - opp["x"])
-                    opp_air = opp["y"] > 75
+                    opp_air = opp_y > 75
                     me_air = me["y"] > 45
                     fb_dist = tracker.update(frame, opp, me)
 
+                    # Detect opponent Dragon Punch (special state mode 10/12 while airborne)
+                    opp_dp_rising = (opp_mode in (10, 12) and opp_y > 60 and opp_rising)
+                    opp_dp_falling = (opp_mode in (10, 12) and 42 <= opp_y <= 90 and opp_falling)
+
+                    emergency_dp_punish = (
+                        opp_dp_falling
+                        and not me_air
+                        and dx < 105
+                        and current_label != "MAX DP WHIFF PUNISH -> st.HP xx FLAMING DP"
+                    )
                     emergency_aa = (
                         opp_air
+                        and opp_mode == 4
                         and not me_air
                         and dx < 100
                         and current_label != "ANTI-AIR MP SHORYUKEN"
@@ -397,17 +437,18 @@ def main():
                     emergency_fb = (
                         fb_dist is not None
                         and not me_air
-                        and dx > 95
-                        and 85 <= fb_dist <= 165
+                        and ((fb_dist <= 48 and dx <= 115) or (dx > 95 and 85 <= fb_dist <= 165))
                         and "FIREBALL" not in current_label
                         and "HADOUKEN" not in current_label
                         and (busy_until_frame - frame) > 10
                     )
-                    if frame < busy_until_frame and not emergency_aa and not emergency_fb and not just_exited_blockstun:
+                    if frame < busy_until_frame and not emergency_dp_punish and not emergency_aa and not emergency_fb and not just_exited_blockstun:
                         continue
 
                     move_count += 1
-                    label, steps, commit = decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun)
+                    label, steps, commit = decide_ken(
+                        state, move_count, fb_dist, selector, just_exited_blockstun, tracker, opp_dp_falling, opp_dp_rising
+                    )
 
                     try:
                         post_action(epoch, steps)
@@ -424,6 +465,7 @@ def main():
                         if e.code != 409:
                             body = e.read().decode(errors="replace")
                             print(f"[F{frame}] HTTP {e.code}: {body}", flush=True)
+            time.sleep(0.25)
         except (URLError, TimeoutError, ConnectionError, OSError) as e:
             print(f"Stream ended/disconnected ({e}) — exiting.", flush=True)
             return
