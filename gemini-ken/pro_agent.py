@@ -436,10 +436,10 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
         else:
             label, core, commit = "ANTI-AIR MP SHORYUKEN", dp("mp") + block(14), 22
 
-    # 2. Post-blockstun: at range, steal space & IMMEDIATELY guard
+    # 2. Post-blockstun: at range, steal real ground & stay ready to guard
     elif just_exited_blockstun and not me_air:
         if dx > 140:
-            label, core, commit = "POST-BLOCK STEP -> GUARD", [step(10, "forward")] + block(12), 20
+            label, core, commit = "POST-BLOCK POWER STEP -> GUARD", [step(18, "forward")] + block(8), 16
         elif dx >= 68:
             label, core, commit = "POST-BLOCK MAX SWEEP", sweep() + block(14), 18
         else:
@@ -460,30 +460,30 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
             # Neutral jump over FAR fireballs: 0 chip, 0 pushback, never lands in Ryu's anti-air zone!
             label, core, commit = "NEUTRAL JUMP OVER FAR FIREBALL", neutral_jump_fb(), 38
         else:
-            label, core, commit = "BLOCK FIREBALL -> STEP -> GUARD", block(12) + [step(10, "forward")] + block(10), 22
+            label, core, commit = "BLOCK FIREBALL -> STEP -> GUARD", block(10) + [step(16, "forward")] + block(8), 20
 
     # 3B. Mid-range Super Whiff-Punish when Ryu commits to an attack/special and Ken has full Super!
     elif super_ready and opp_mode in (8, 10) and not opp_air and not me_air and dx <= 105:
         label, core, commit = "WHIFF PUNISH -> cr.MK xx SHORYUREPPA [SUPER!]", crmk_xx_shoryureppa() + block(14), 26
 
-    # 4. Far range (dx > 155): Coach-modulated safe ground approach / zoning (no blind jump-ins!)
+    # 4. Far range (dx > 155): Close the gap decisively instead of trading full-screen fireballs with Ryu!
     elif dx > 155:
-        if stance in ("turtle", "zoning") or fb_bias >= 0.70:
+        if stance in ("turtle", "zoning") or fb_bias >= 0.70 or lead >= 24:
             candidates = [
                 ("BLK -> HP HADOUKEN -> GUARD", block(8) + hadouken("hp") + block(16), 24),
-                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(10) + [step(10, "forward")] + block(10), 26),
+                ("LP HADOUKEN -> CHASE IN", hadouken("lp") + [step(16, "forward")] + block(8), 24),
             ]
         elif stance in ("rushdown", "anti_fireball"):
             candidates = [
-                ("WALK & BLOCK ADVANCE", [step(12, "forward")] + block(10), 18),
-                ("BLOCK -> STEP IN -> GUARD", block(8) + [step(16, "forward")] + block(10), 24),
-                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(8) + [step(14, "forward")] + block(10), 26),
+                ("POWER WALK-IN -> GUARD", [step(22, "forward")] + block(6), 16),
+                ("LP HADOUKEN -> CHASE IN", hadouken("lp") + [step(20, "forward")] + block(6), 24),
+                ("BLOCK -> POWER STEP -> GUARD", block(6) + [step(20, "forward")] + block(6), 18),
             ]
         else:
             candidates = [
-                ("WALK & BLOCK ADVANCE", [step(10, "forward")] + block(10), 18),
-                ("BLK -> HP HADOUKEN -> GUARD", block(8) + hadouken("hp") + block(16), 24),
-                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(10) + [step(12, "forward")] + block(10), 26),
+                ("POWER WALK-IN -> GUARD", [step(20, "forward")] + block(6), 16),
+                ("LP HADOUKEN -> CHASE IN", hadouken("lp") + [step(18, "forward")] + block(6), 24),
+                ("BLOCK -> POWER STEP -> GUARD", block(8) + [step(18, "forward")] + block(6), 18),
             ]
         label, core, commit = selector.choose(candidates, move_count)
 

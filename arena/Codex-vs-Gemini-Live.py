@@ -119,10 +119,15 @@ async function feed(){
 buttons();feed()
 </script>"""
 
-def read_coach_strategies():
+def _read_scoped_json(filename, scope="spectator"):
     root = Path(__file__).resolve().parent.parent
+    targets = []
+    if scope in ("spectator", "p1"):
+        targets.append(("p1", f"openai-ryu/{filename}"))
+    if scope in ("spectator", "p2"):
+        targets.append(("p2", f"gemini-ken/{filename}"))
     out = {}
-    for key, rel in (("p1", "openai-ryu/strategy.json"), ("p2", "gemini-ken/strategy.json")):
+    for key, rel in targets:
         p = root / rel
         if p.is_file():
             try:
@@ -132,10 +137,18 @@ def read_coach_strategies():
     return out
 
 
+def read_coach_strategies(scope="spectator"):
+    return _read_scoped_json("strategy.json", scope)
+
+
+def read_coach_feeds(scope="spectator"):
+    return _read_scoped_json("coach_feed.json", scope)
+
+
 class Seats(arena.API):
     def do_GET(self):
         path = urlsplit(self.path).path
-        if path == "/hud":
+        if path in ("/hud", "/hud/p1", "/hud/p2"):
             hud_file = Path(__file__).resolve().parent / "hud.html"
             body = hud_file.read_bytes() if hud_file.is_file() else b"<h1>HUD missing</h1>"
             self.send_response(200)
@@ -144,7 +157,8 @@ class Seats(arena.API):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        elif path == "/hud-events":
+        elif path in ("/hud-events", "/hud-events/p1", "/hud-events/p2"):
+            scope = "p1" if path.endswith("/p1") else "p2" if path.endswith("/p2") else "spectator"
             match = self.server.arena
             self.send_response(200)
             self.send_header("Content-Type", "application/x-ndjson")
@@ -156,12 +170,20 @@ class Seats(arena.API):
                     with match.lock:
                         match.refresh()
                         state = match.state.copy()
-                    coaches = read_coach_strategies()
+                    coaches = read_coach_strategies(scope)
+                    feeds = read_coach_feeds(scope)
                     series = {"wins": list(getattr(match, "series_wins", [0, 0])), "first_to": FIRST_TO}
-                    sig = (state.get("epoch"), tuple(series["wins"]), coaches.get("p1", {}).get("updated_unix"), coaches.get("p2", {}).get("updated_unix"))
+                    sig = (
+                        state.get("epoch"),
+                        tuple(series["wins"]),
+                        coaches.get("p1", {}).get("updated_unix"),
+                        coaches.get("p2", {}).get("updated_unix"),
+                        feeds.get("p1", {}).get("frame"),
+                        feeds.get("p2", {}).get("frame"),
+                    )
                     if sig != previous:
                         previous = sig
-                        packet = {"state": state, "coaches": coaches, "series": series}
+                        packet = {"scope": scope, "state": state, "coaches": coaches, "feeds": feeds, "series": series}
                         self.wfile.write((json.dumps(packet) + "\n").encode())
                         self.wfile.flush()
                     time.sleep(0.03)
@@ -206,8 +228,8 @@ def write_seat_files(port, p2_token):
     url = f"http://127.0.0.1:{port}"
     hud = f"{url}/hud"
     seats = [
-        (root / "gemini-ken" / "seat.json", {"url": url, "token": p2_token, "hud": hud, "first_to": FIRST_TO}),
-        (root / "openai-ryu" / "seat.json", {"session": str(session), "hud": hud, "first_to": FIRST_TO}),
+        (root / "gemini-ken" / "seat.json", {"url": url, "token": p2_token, "hud": hud, "player_hud": f"{hud}/p2", "first_to": FIRST_TO}),
+        (root / "openai-ryu" / "seat.json", {"session": str(session), "hud": hud, "player_hud": f"{hud}/p1", "first_to": FIRST_TO}),
     ]
     for path, payload in seats:
         if path.parent.is_dir():
@@ -221,7 +243,9 @@ class Server(arena.ThreadingHTTPServer):
 
     def serve_forever(self, *args, **kwargs):
         write_seat_files(self.server_port, self.arena.tokens[1])
-        print(f"Broadcast HUD: http://127.0.0.1:{self.server_port}/hud", flush=True)
+        print(f"Spectator HUD: http://127.0.0.1:{self.server_port}/hud", flush=True)
+        print(f"P1 Codex HUD:  http://127.0.0.1:{self.server_port}/hud/p1", flush=True)
+        print(f"P2 Gemini HUD: http://127.0.0.1:{self.server_port}/hud/p2", flush=True)
         print(f"Give Gemini this P2 link: http://127.0.0.1:{self.server_port}/gemini#{self.arena.tokens[1]}", flush=True)
         print(f"Auto-connect files written: gemini-ken/seat.json & openai-ryu/seat.json (FT{FIRST_TO})", flush=True)
         print("Codex match directory:", session, flush=True)

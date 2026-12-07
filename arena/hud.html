@@ -29,6 +29,37 @@
     flex-direction: column;
     gap: 14px;
   }
+  body.mode-p1 { background: radial-gradient(circle at top left, rgba(56,189,248,0.18) 0%, #11192e 45%, var(--bg) 80%); }
+  body.mode-p2 { background: radial-gradient(circle at top right, rgba(249,115,22,0.18) 0%, #1c1624 45%, var(--bg) 80%); }
+  .view-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .view-title { font-size: 11px; font-weight: 800; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); }
+  body.mode-p1 .view-title { color: var(--p1); }
+  body.mode-p2 .view-title { color: var(--p2); }
+  .view-tabs { display: flex; gap: 6px; }
+  .view-tab {
+    text-decoration: none; font-size: 11px; font-weight: 700; letter-spacing: 0.6px;
+    padding: 5px 11px; border-radius: 999px; color: var(--muted);
+    background: rgba(255,255,255,0.05); border: 1px solid var(--border);
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .view-tab:hover { color: var(--text); background: rgba(255,255,255,0.1); }
+  .view-tab.active { color: var(--text); background: rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.3); }
+  .view-tab.active.p1 { color: var(--p1); border-color: rgba(56,189,248,0.55); background: rgba(56,189,248,0.14); }
+  .view-tab.active.p2 { color: var(--p2); border-color: rgba(249,115,22,0.55); background: rgba(249,115,22,0.14); }
+  .tactic-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .stat-chip {
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+    background: rgba(255,255,255,0.06); color: var(--muted); border: 1px solid var(--border);
+  }
+  .stat-chip.good { color: #4ade80; border-color: rgba(74,222,128,0.3); background: rgba(74,222,128,0.08); }
+  .stat-chip.bad { color: #f87171; border-color: rgba(248,113,113,0.3); background: rgba(248,113,113,0.08); }
+  .tactic-list { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text); }
+  .tactic-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 6px; background: rgba(255,255,255,0.03); }
+  .tactic-row .ev-pos { color: #4ade80; font-weight: 700; }
+  .tactic-row .ev-neg { color: #f87171; font-weight: 700; }
+  .hidden { display: none !important; }
   .topbar {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
@@ -142,6 +173,14 @@
 </style>
 </head>
 <body>
+  <div class="view-bar">
+    <div class="view-title" id="view-title">SPECTATOR BROADCAST HUD</div>
+    <nav class="view-tabs">
+      <a class="view-tab" id="tab-spectator" href="/hud">Spectator</a>
+      <a class="view-tab p1" id="tab-p1" href="/hud/p1">P1 · Codex Corner</a>
+      <a class="view-tab p2" id="tab-p2" href="/hud/p2">P2 · Gemini Corner</a>
+    </nav>
+  </div>
   <div class="topbar">
     <div class="fighter-head p1">
       <div class="name-row">
@@ -197,16 +236,21 @@
     </div>
   </div>
 
-  <div class="grid-2">
-    <div class="coach-card">
+  <div class="grid-2" id="coach-grid">
+    <div class="coach-card" id="card-c1">
       <div class="section-title"><span>Codex Corner Coach</span><span id="c1-meta"></span></div>
       <div class="stance-pill p1-stance" id="c1-stance">BALANCED</div>
       <div class="callout" id="c1-callout">Waiting for coach signal...</div>
     </div>
-    <div class="coach-card">
+    <div class="coach-card" id="card-c2">
       <div class="section-title"><span>Gemini Corner Coach</span><span id="c2-meta"></span></div>
       <div class="stance-pill p2-stance" id="c2-stance">BALANCED</div>
       <div class="callout" id="c2-callout">Waiting for coach signal...</div>
+    </div>
+    <div class="coach-card hidden" id="card-telemetry">
+      <div class="section-title"><span id="tel-title">Corner Tactic Telemetry</span><span id="tel-meta">Private Seat View</span></div>
+      <div class="tactic-stats" id="tel-chips"></div>
+      <div class="tactic-list" id="tel-list"><div class="tactic-row"><span>Waiting for live tactic telemetry...</span></div></div>
     </div>
   </div>
 
@@ -217,8 +261,51 @@
 
 <script>
 const $ = id => document.getElementById(id);
+const VIEW_MODE = location.pathname.endsWith('/p1') ? 'p1' : location.pathname.endsWith('/p2') ? 'p2' : 'spectator';
+const STREAM_URL = VIEW_MODE === 'spectator' ? '/hud-events' : `/hud-events/${VIEW_MODE}`;
 let prev = null;
 let lastCoach = { p1: '', p2: '' };
+
+(function initView() {
+  document.body.classList.add(`mode-${VIEW_MODE}`);
+  $(`tab-${VIEW_MODE}`).classList.add('active');
+  if (VIEW_MODE === 'p1') {
+    document.title = 'P1 · Codex Corner HUD — SF2 Battle Agents';
+    $('view-title').textContent = 'P1 · CODEX CORNER HUD (PRIVATE)';
+    $('card-c2').classList.add('hidden');
+    $('card-telemetry').classList.remove('hidden');
+    $('tel-title').textContent = 'Codex Live Tactic Telemetry';
+  } else if (VIEW_MODE === 'p2') {
+    document.title = 'P2 · Gemini Corner HUD — SF2 Battle Agents';
+    $('view-title').textContent = 'P2 · GEMINI CORNER HUD (PRIVATE)';
+    $('card-c1').classList.add('hidden');
+    $('card-telemetry').classList.remove('hidden');
+    $('tel-title').textContent = 'Gemini Live Tactic Telemetry';
+  }
+})();
+
+function renderTelemetry(feed) {
+  if (!feed || VIEW_MODE === 'spectator') return;
+  const chips = [];
+  if (feed.avg_dx !== undefined) chips.push(`<span class="stat-chip">Avg dx: ${feed.avg_dx}px</span>`);
+  if (feed.opp_projectiles_seen !== undefined) chips.push(`<span class="stat-chip">Opp Fireballs: ${feed.opp_projectiles_seen}</span>`);
+  if (feed.opp_jumps_seen !== undefined) chips.push(`<span class="stat-chip">Opp Jumps: ${feed.opp_jumps_seen}</span>`);
+  if (feed.jump_damage_taken) chips.push(`<span class="stat-chip bad">Jump Dmg Taken: -${feed.jump_damage_taken}</span>`);
+  if (feed.close_damage_taken) chips.push(`<span class="stat-chip bad">Close Dmg Taken: -${feed.close_damage_taken}</span>`);
+  $('tel-chips').innerHTML = chips.join('');
+
+  const rows = [];
+  for (const t of (feed.top_tactics || []).slice(0, 3)) {
+    const cls = t.net >= 0 ? 'ev-pos' : 'ev-neg';
+    const sign = t.net >= 0 ? '+' : '';
+    rows.push(`<div class="tactic-row"><span>${t.name} (${t.uses}x)</span><span class="${cls}">${sign}${t.net}</span></div>`);
+  }
+  for (const t of (feed.worst_tactics || []).slice(0, 2)) {
+    if ((feed.top_tactics || []).slice(0, 3).some(x => x.name === t.name)) continue;
+    rows.push(`<div class="tactic-row"><span>⚠ ${t.name} (${t.uses}x)</span><span class="ev-neg">${t.net}</span></div>`);
+  }
+  if (rows.length) $('tel-list').innerHTML = rows.join('');
+}
 
 function logEvent(text, cls = '') {
   const ul = $('feed');
@@ -250,8 +337,11 @@ function render(pkt) {
     $('series').textContent = `FT${ft} · ${sw[0]} – ${sw[1]}${champ}`;
   }
   if (pkt.coaches) {
-    updateCoach(1, pkt.coaches.p1);
-    updateCoach(2, pkt.coaches.p2);
+    if (VIEW_MODE !== 'p2') updateCoach(1, pkt.coaches.p1);
+    if (VIEW_MODE !== 'p1') updateCoach(2, pkt.coaches.p2);
+  }
+  if (pkt.feeds && VIEW_MODE !== 'spectator') {
+    renderTelemetry(pkt.feeds[VIEW_MODE]);
   }
   if (!s.epoch || !s.players) {
     $('status').textContent = 'CHARACTER SELECT';
@@ -322,7 +412,7 @@ function render(pkt) {
 
 async function connect() {
   try {
-    const r = await fetch('/hud-events');
+    const r = await fetch(STREAM_URL);
     if (!r.ok) throw Error('HUD stream failed: ' + r.status);
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
