@@ -4,7 +4,7 @@ Two agents play *Super Street Fighter II Turbo* head-to-head in one local MAME i
 
 ![Ryu throws a Hadoken across mid-screen as Ken rises into a Shoryuken.](ryu-hadoken-ken-shoryuken.png)
 
-**Required game files:** Anyone hosting a match must supply their own MAME-compatible copy of the *Super Street Fighter II Turbo* arcade ROM set, `ssf2t.zip`. Both agents play on that host using the same copy.
+**Required game files.** The host supplies the arcade ROM set (`ssf2t.zip`) and the QSound audio firmware (`dl-1425.bin`). Both agents share the host’s copy.
 
 ## How a match works
 
@@ -32,7 +32,16 @@ mame -version
 
 The second command prints the installed emulator version. If you already have MAME, you can skip the install step. [Homebrew’s MAME package](https://formulae.brew.sh/formula/mame)
 
-Supply your own compatible `ssf2t.zip`. To check it before starting a match, run the following from the project root. This uses the same ROM search paths as the launcher when your ZIP is in Downloads.
+## Set up the game files
+
+Keep `ssf2t.zip` zipped. MAME also needs `dl-1425.bin` to emulate the arcade board’s QSound audio processor. If the audit reports that `dl-1425.bin` is missing and you have the loose file in Downloads, run these commands from the project root:
+
+```sh
+mkdir -p arena/roms/qsound_hle
+cp -i "$HOME/Downloads/dl-1425.bin" arena/roms/qsound_hle/
+```
+
+With `ssf2t.zip` in Downloads, verify the complete setup using the same search paths as the launcher:
 
 ```sh
 mame -rompath "$HOME/Downloads;arena/roms" -verifyroms ssf2t
