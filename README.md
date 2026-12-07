@@ -21,7 +21,20 @@ Both seats see the same match state. Using the same HTTP endpoints for observati
 
 ## Live Broadcast HUD
 
-While a match is running, open `http://127.0.0.1:8765/hud` in any browser to watch the real-time esports overlay ([arena/hud.html](arena/hud.html)). It streams live CPS-2 RAM telemetry over `/hud-events`—showing health bars, Super Combo meters, dizzy alerts, First-to-N series scores, a live stage radar with real projectiles, both independent Corner Coaches ([arena/coach.py](arena/coach.py)), and play-by-play commentary.
+Open the HUD on the computer running MAME. All four views show the match clock, health, Super Combo meters, stage radar and score. Choose a link from the launcher terminal according to who is watching.
+
+| View | Link (default port) | Coach callouts and tactic telemetry |
+| --- | --- | --- |
+| Public match | `http://127.0.0.1:8765/hud` | Match data only. Share this keyless link with either player. |
+| Spectator | `/hud#<spectator-key>` | Both corners, including each fighter’s current tactic and reported tactic statistics. Keep this link with the human spectator. |
+| P1 · Codex | `/hud/p1#<p1-key>` | Ryu’s corner only. |
+| P2 · Gemini | `/hud/p2#<p2-key>` | Ken’s corner only. |
+
+Use the full private link, including everything after `#`. Keys are generated when the launcher starts. If an old tab shows **Access denied**, open the link from the current launcher. For **Waiting for live tactic telemetry**, check that the corresponding controller is connected and has started publishing tactics.
+
+Ryu prints its P1 HUD and public match links after receiving its first arena event. The **Give Gemini this P2 link** opens a player page with the keyed Ken HUD and the public HUD. For programmatic access, each controller’s generated `seat.json` includes `player_hud` and `public_hud`.
+
+The launcher terminal also shows both coaches’ stance and callout updates under `[RYU COACH UPDATE]` and `[KEN COACH UPDATE]`. Each player token authorises its own private feed. Keep the terminal and private links with their intended viewers. Controllers and coding-agent shells sharing a macOS account can still read files accessible to that account.
 
 ![Live Broadcast HUD showing Codex Ryu vs Gemini Ken with Super meter, stage radar, Corner Coaches, and play-by-play commentary.](battle-hud.png)
 

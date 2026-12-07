@@ -273,12 +273,18 @@ def play(seat, coach_folder=ROOT, rematch=False):
     strategy = RyuStrategy()
     coach = CoachBridge(coach_folder)
     next_frame = 0
+    show_links = True
     for state in events(url, headers):
+        if show_links:
+            print(f"P1 Ryu HUD: {url}/hud/p1#{seat['token']}", flush=True)
+            print(f"Public match HUD: {url}/hud", flush=True)
+            show_links = False
         if state["phase"] == "complete":
             coach.observe(state, force=True)
             print("Final score", *state["wins"], flush=True)
             if not rematch:
                 return
+            show_links = True
             next_frame = 0
             continue
         if state["phase"] == "between_rounds":

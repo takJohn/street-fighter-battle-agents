@@ -248,11 +248,13 @@
       <div class="stance-pill p2-stance" id="c2-stance">BALANCED</div>
       <div class="callout" id="c2-callout">Waiting for coach signal...</div>
     </div>
-    <div class="coach-card hidden" id="card-telemetry">
-      <div class="section-title"><span id="tel-title">Corner Tactic Telemetry</span><span id="tel-meta">Private Seat View</span></div>
-      <div class="tactic-stats" id="tel-chips"></div>
-      <div class="tactic-list" id="tel-list"><div class="tactic-row"><span>Waiting for live tactic telemetry...</span></div></div>
-    </div>
+    <template id="telemetry-template">
+      <div class="coach-card">
+        <div class="section-title"></div>
+        <div class="tactic-stats"></div>
+        <div class="tactic-list">Waiting for live tactic telemetry...</div>
+      </div>
+    </template>
   </div>
 
   <div class="feed-card">
@@ -262,57 +264,70 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const VIEW_MODE = location.pathname.endsWith('/p1') ? 'p1' : location.pathname.endsWith('/p2') ? 'p2' : 'spectator';
+const VIEW_MODE = location.pathname.endsWith('/p1') ? 'p1' : location.pathname.endsWith('/p2') ? 'p2' : location.hash ? 'spectator' : 'public';
 const STREAM_URL = VIEW_MODE === 'spectator' ? '/hud-events' : `/hud-events/${VIEW_MODE}`;
+const hudToken = location.hash.slice(1);
+for (const link of document.querySelectorAll('a.view-tab')) {
+  if (VIEW_MODE === 'spectator' || link.pathname === location.pathname) link.hash = location.hash;
+}
+if (VIEW_MODE !== 'spectator') $('tab-spectator').textContent = 'Public match';
 let prev = null;
 let lastCoach = { p1: '', p2: '' };
 
 (function initView() {
   document.body.classList.add(`mode-${VIEW_MODE}`);
-  $(`tab-${VIEW_MODE}`).classList.add('active');
-  if (VIEW_MODE === 'p1') {
+  $(`tab-${VIEW_MODE === 'public' ? 'spectator' : VIEW_MODE}`).classList.add('active');
+  if (VIEW_MODE === 'public') {
+    $('view-title').textContent = 'PUBLIC MATCH HUD';
+    $('coach-grid').classList.add('hidden');
+  } else if (VIEW_MODE === 'p1') {
     document.title = 'P1 · Codex Corner HUD — SF2 Battle Agents';
     $('view-title').textContent = 'P1 · CODEX CORNER HUD (PRIVATE)';
     $('card-c2').classList.add('hidden');
-    $('card-telemetry').classList.remove('hidden');
-    $('tel-title').textContent = 'Codex Live Tactic Telemetry';
   } else if (VIEW_MODE === 'p2') {
     document.title = 'P2 · Gemini Corner HUD — SF2 Battle Agents';
     $('view-title').textContent = 'P2 · GEMINI CORNER HUD (PRIVATE)';
     $('card-c1').classList.add('hidden');
-    $('card-telemetry').classList.remove('hidden');
-    $('tel-title').textContent = 'Gemini Live Tactic Telemetry';
+  }
+  for (const [seat, name] of [['p1', 'Codex'], ['p2', 'Gemini']]) {
+    if (VIEW_MODE !== 'spectator' && VIEW_MODE !== seat) continue;
+    const card = $('telemetry-template').content.firstElementChild.cloneNode(true);
+    card.querySelector('.section-title').textContent = name + ' Live Tactic Telemetry';
+    card.querySelector('.tactic-stats').id = seat + '-chips';
+    card.querySelector('.tactic-list').id = seat + '-list';
+    $('coach-grid').append(card);
   }
 })();
 
-function renderTelemetry(feed) {
-  if (!feed || VIEW_MODE === 'spectator') return;
+function renderTelemetry(seat, feed) {
+  if (!feed) return;
+  const esc = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const chips = [];
-  if (feed.avg_dx !== undefined) chips.push(`<span class="stat-chip">Avg dx: ${feed.avg_dx}px</span>`);
-  if (feed.opp_projectiles_seen !== undefined) chips.push(`<span class="stat-chip">Opp Fireballs: ${feed.opp_projectiles_seen}</span>`);
-  if (feed.opp_jumps_seen !== undefined) chips.push(`<span class="stat-chip">Opp Jumps: ${feed.opp_jumps_seen}</span>`);
-  if (feed.jump_damage_taken) chips.push(`<span class="stat-chip bad">Jump Dmg Taken: -${feed.jump_damage_taken}</span>`);
-  if (feed.close_damage_taken) chips.push(`<span class="stat-chip bad">Close Dmg Taken: -${feed.close_damage_taken}</span>`);
-  $('tel-chips').innerHTML = chips.join('');
+  if (feed.avg_dx !== undefined) chips.push(`<span class="stat-chip">Avg dx: ${esc(feed.avg_dx)}px</span>`);
+  if (feed.opp_projectiles_seen !== undefined) chips.push(`<span class="stat-chip">Opp Fireballs: ${esc(feed.opp_projectiles_seen)}</span>`);
+  if (feed.opp_jumps_seen !== undefined) chips.push(`<span class="stat-chip">Opp Jumps: ${esc(feed.opp_jumps_seen)}</span>`);
+  if (feed.jump_damage_taken) chips.push(`<span class="stat-chip bad">Jump Dmg Taken: -${esc(feed.jump_damage_taken)}</span>`);
+  if (feed.close_damage_taken) chips.push(`<span class="stat-chip bad">Close Dmg Taken: -${esc(feed.close_damage_taken)}</span>`);
+  $(seat + '-chips').innerHTML = chips.join('');
 
   const rows = [];
   for (const t of (feed.top_tactics || []).slice(0, 3)) {
     const cls = t.net >= 0 ? 'ev-pos' : 'ev-neg';
     const sign = t.net >= 0 ? '+' : '';
-    rows.push(`<div class="tactic-row"><span>${t.name} (${t.uses}x)</span><span class="${cls}">${sign}${t.net}</span></div>`);
+    rows.push(`<div class="tactic-row"><span>${esc(t.name)} (${esc(t.uses)}x)</span><span class="${cls}">${sign}${esc(t.net)}</span></div>`);
   }
   for (const t of (feed.worst_tactics || []).slice(0, 2)) {
     if ((feed.top_tactics || []).slice(0, 3).some(x => x.name === t.name)) continue;
-    rows.push(`<div class="tactic-row"><span>⚠ ${t.name} (${t.uses}x)</span><span class="ev-neg">${t.net}</span></div>`);
+    rows.push(`<div class="tactic-row"><span>⚠ ${esc(t.name)} (${esc(t.uses)}x)</span><span class="ev-neg">${esc(t.net)}</span></div>`);
   }
-  $('tel-list').innerHTML = rows.join('');
+  $(seat + '-list').innerHTML = rows.join('');
   if (feed.active_tactic) {
     const active = document.createElement('div');
     active.className = 'tactic-row';
     active.textContent = 'Current: ' + feed.active_tactic;
-    $('tel-list').prepend(active);
+    $(seat + '-list').prepend(active);
   } else if (!rows.length) {
-    $('tel-list').textContent = 'Waiting for the first tactic…';
+    $(seat + '-list').textContent = 'Waiting for the first tactic…';
   }
 }
 
@@ -350,8 +365,9 @@ function render(pkt) {
     if (VIEW_MODE !== 'p2') updateCoach(1, pkt.coaches.p1);
     if (VIEW_MODE !== 'p1') updateCoach(2, pkt.coaches.p2);
   }
-  if (pkt.feeds && VIEW_MODE !== 'spectator') {
-    renderTelemetry(pkt.feeds[VIEW_MODE]);
+  if (pkt.feeds) {
+    if (VIEW_MODE !== 'p2') renderTelemetry('p1', pkt.feeds.p1);
+    if (VIEW_MODE !== 'p1') renderTelemetry('p2', pkt.feeds.p2);
   }
   if (!s.epoch || !s.players) {
     $('status').textContent = 'CHARACTER SELECT';
@@ -422,7 +438,11 @@ function render(pkt) {
 
 async function connect() {
   try {
-    const r = await fetch(STREAM_URL);
+    const r = await fetch(STREAM_URL, {headers: {Authorization: 'Bearer ' + hudToken}});
+    if (r.status === 401 || r.status === 403) {
+      $('status').textContent = 'Access denied. Open the authorised HUD link from the launcher.';
+      return;
+    }
     if (!r.ok) throw Error('HUD stream failed: ' + r.status);
     const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = '';
