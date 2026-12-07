@@ -48,14 +48,15 @@
   .view-tab.active { color: var(--text); background: rgba(255,255,255,0.14); border-color: rgba(255,255,255,0.3); }
   .view-tab.active.p1 { color: var(--p1); border-color: rgba(56,189,248,0.55); background: rgba(56,189,248,0.14); }
   .view-tab.active.p2 { color: var(--p2); border-color: rgba(249,115,22,0.55); background: rgba(249,115,22,0.14); }
-  .tactic-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+  .coach-card { min-height: 156px; display: flex; flex-direction: column; }
+  .tactic-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; min-height: 24px; }
   .stat-chip {
     font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
     background: rgba(255,255,255,0.06); color: var(--muted); border: 1px solid var(--border);
   }
   .stat-chip.good { color: #4ade80; border-color: rgba(74,222,128,0.3); background: rgba(74,222,128,0.08); }
   .stat-chip.bad { color: #f87171; border-color: rgba(248,113,113,0.3); background: rgba(248,113,113,0.08); }
-  .tactic-list { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text); }
+  .tactic-list { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text); height: 118px; overflow-y: auto; }
   .tactic-row { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: 6px; background: rgba(255,255,255,0.03); }
   .tactic-row .ev-pos { color: #4ade80; font-weight: 700; }
   .tactic-row .ev-neg { color: #f87171; font-weight: 700; }
@@ -162,9 +163,9 @@
   .p2-stance { background: rgba(249,115,22,0.16); color: var(--p2); border: 1px solid rgba(249,115,22,0.35); }
   .callout { font-size: 14px; color: var(--text); line-height: 1.4; min-height: 20px; }
 
-  .feed { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto; }
+  .feed { list-style: none; display: flex; flex-direction: column; gap: 6px; height: 210px; overflow-y: auto; }
   .feed li {
-    font-size: 13px; padding: 7px 11px; border-radius: 8px;
+    font-size: 13px; padding: 7px 11px; border-radius: 8px; flex-shrink: 0;
     background: rgba(255,255,255,0.04); border-left: 3px solid var(--muted);
   }
   .feed li.p1 { border-left-color: var(--p1); }
@@ -309,6 +310,7 @@ function renderTelemetry(feed) {
 
 function logEvent(text, cls = '') {
   const ul = $('feed');
+  if (ul.firstChild && ul.firstChild.textContent === text) return;
   const li = document.createElement('li');
   if (cls) li.className = cls;
   li.textContent = text;
