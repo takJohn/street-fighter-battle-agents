@@ -80,6 +80,48 @@ def crmk_xx_flaming_dp():
     ]
 
 
+def crmk_xx_shoryureppa():
+    """Slick ST Ken Super cancel: cr.MK xx QCFx2+HP -> Shoryureppa if meter full, else clean HP Hadouken!"""
+    return [
+        step(3, "down", "mk"),
+        step(2, "down", "forward"),
+        step(2, "forward"),
+        step(2, "down"),
+        step(2, "down", "forward"),
+        step(4, "forward", "hp"),
+    ]
+
+
+def dizzy_max_punish_close():
+    """Full dizzy punish up close: walk in -> close st.HP xx Shoryureppa (or Flaming DP)!"""
+    return [
+        step(6, "forward"),
+        step(4, "hp"),
+        step(2, "down"),
+        step(2, "down", "forward"),
+        step(2, "forward"),
+        step(2, "down"),
+        step(2, "down", "forward"),
+        step(4, "forward", "hp"),
+    ]
+
+
+def dizzy_max_punish_mid():
+    """Full dizzy punish from mid range: deep j.HK -> cr.MK xx Shoryureppa!"""
+    return [
+        step(6, "forward", "up"),
+        step(16, "forward"),
+        step(8, "hk"),
+        step(4, "down"),
+        step(3, "down", "mk"),
+        step(2, "down", "forward"),
+        step(2, "forward"),
+        step(2, "down"),
+        step(2, "down", "forward"),
+        step(4, "forward", "hp"),
+    ]
+
+
 def max_dp_punish():
     """Massive punish on a whiffed/blocked Dragon Punch landing: walk in -> close st.HP xx Flaming HP DP!"""
     return [
@@ -241,7 +283,7 @@ class AdaptiveSelector:
         return best
 
 
-def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, tracker, opp_dp_falling, opp_dp_rising):
+def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, tracker, opp_dp_falling, opp_dp_rising, opp_dizzy):
     horizon = state.get("horizon", 240)
     mode = state.get("mode", "live")
     opp, me = state["players"][0], state["players"][1]
@@ -251,13 +293,30 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, trac
     opp_mode = opp.get("action_state", [0, 0])[0]
     lead = me["health"] - opp["health"]
 
+    # 0. DIZZY MAX-DAMAGE PUNISH: Opponent is stunned on the ground -> blow up 50%+ of their life bar!
+    if opp_dizzy and dx <= 155 and not me_air:
+        if dx <= 75:
+            label, core, commit = "DIZZY MAX PUNISH -> st.HP xx SHORYUREPPA", dizzy_max_punish_close() + block(16), 38
+        else:
+            label, core, commit = "DIZZY MAX PUNISH -> j.HK cr.MK xx SHORYUREPPA", dizzy_max_punish_mid() + block(16), 54
+
     # 0A. Opponent is FALLING out of a whiffed/blocked Dragon Punch -> MAX DAMAGE PUNISH on landing!
-    if opp_dp_falling and dx < 105 and not me_air:
-        label, core, commit = "MAX DP WHIFF PUNISH -> st.HP xx FLAMING DP", max_dp_punish() + block(18), 32
+    elif opp_dp_falling and dx < 105 and not me_air:
+        if move_count % 2 == 0:
+            label, core, commit = "MAX DP WHIFF PUNISH -> cr.MK xx SHORYUREPPA", [step(4, "forward")] + crmk_xx_shoryureppa() + block(18), 34
+        else:
+            label, core, commit = "MAX DP WHIFF PUNISH -> st.HP xx FLAMING DP", max_dp_punish() + block(18), 32
 
     # 0B. Opponent is RISING in an invincible Dragon Punch -> wait & block, don't trade into invincibility!
     elif opp_dp_rising and dx < 105 and not me_air:
         label, core, commit = "WAIT OUT DP -> READY PUNISH", block(10), 8
+
+    # 0C. CHIP-KILL MODE (opp.health <= 8): Never let a 1-HP opponent survive!
+    elif opp["health"] <= 8 and not me_air and not opp_air:
+        if dx <= 75:
+            label, core, commit = "CHIP KILL -> cr.MK xx SHORYUREPPA", crmk_xx_shoryureppa() + block(18), 30
+        else:
+            label, core, commit = "CHIP KILL -> FAST HP HADOUKEN", hadouken("hp") + block(20), 26
 
     # 1. Clean Anti-Air MP Shoryuken on normal jump-ins (opp_mode == 4)
     elif opp_air and opp_mode == 4 and dx < 105 and not me_air:
@@ -308,10 +367,10 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, trac
             candidates.append(("CROSS-UP j.MK -> cr.MK xx HK TATSU", crossup_mk_tatsu() + block(18), 50))
         label, core, commit = selector.choose(candidates, move_count)
 
-    # 6. Close range (dx < 65): Bait Codex's DP with guard FIRST, then blow up the recovery!
+    # 6. Close range (dx < 65): Bait Codex's DP with guard FIRST, then blow up the recovery (including Shoryureppa!)
     else:
         candidates = [
-            ("BAIT GUARD -> cr.MK xx HADOUKEN", block(16) + crmk_xx_hadouken("hp") + block(20), 38),
+            ("BAIT GUARD -> cr.MK xx SHORYUREPPA", block(16) + crmk_xx_shoryureppa() + block(20), 40),
             ("BAIT GUARD -> st.HP xx FLAMING DP", block(18) + sthp_xx_flaming_dp() + block(20), 42),
             ("BAIT GUARD -> LOW CHAIN TATSU", block(14) + low_chain_tatsu() + block(20), 42),
             ("BAIT GUARD -> SWEEP -> GUARD", block(16) + sweep() + block(20), 36),
@@ -346,6 +405,8 @@ def main():
     prev_hp = [144, 144]
     prev_me_mode = 0
     prev_opp_y = 40
+    prev_opp_x = 552
+    opp_stun_frames = 0
     tracker = FireballTracker()
     selector = AdaptiveSelector()
 
@@ -367,17 +428,11 @@ def main():
                     rnd = state.get("round", 0)
 
                     if phase == "complete":
-                        if epoch != reported_complete_epoch:
-                            reported_complete_epoch = epoch
-                            print(
-                                f"MATCH COMPLETE! Final score (P1-P2): {state.get('wins')} | round={rnd} frame={frame} (staying connected for rematch...)",
-                                flush=True,
-                            )
-                        busy_until_frame = 0
-                        current_label = ""
-                        last_round = 0
-                        tracker.reset()
-                        continue
+                        print(
+                            f"MATCH COMPLETE! Final score (P1-P2): {state.get('wins')} | round={rnd} frame={frame}",
+                            flush=True,
+                        )
+                        return
 
                     if epoch == 0 or phase != "fighting":
                         busy_until_frame = 0
@@ -407,11 +462,18 @@ def main():
                     prev_me_mode = me_mode
 
                     opp_y = opp["y"]
+                    opp_x = opp["x"]
                     opp_falling = opp_y < prev_opp_y
                     opp_rising = opp_y > prev_opp_y
+                    # Detect dizzy (opponent stuck standing in hit/stun state mode 12 on the ground without moving)
+                    if opp_mode == 12 and opp_y == 40 and opp_x == prev_opp_x:
+                        opp_stun_frames += 1
+                    else:
+                        opp_stun_frames = 0
                     prev_opp_y = opp_y
+                    prev_opp_x = opp_x
 
-                    dx = abs(me["x"] - opp["x"])
+                    dx = abs(me["x"] - opp_x)
                     opp_air = opp_y > 75
                     me_air = me["y"] > 45
                     fb_dist = tracker.update(frame, opp, me)
@@ -419,12 +481,19 @@ def main():
                     # Detect opponent Dragon Punch (special state mode 10/12 while airborne)
                     opp_dp_rising = (opp_mode in (10, 12) and opp_y > 60 and opp_rising)
                     opp_dp_falling = (opp_mode in (10, 12) and 42 <= opp_y <= 90 and opp_falling)
+                    opp_dizzy = (opp_stun_frames >= 18)
 
+                    emergency_dizzy = (
+                        opp_dizzy
+                        and not me_air
+                        and dx <= 155
+                        and not current_label.startswith("DIZZY MAX PUNISH")
+                    )
                     emergency_dp_punish = (
                         opp_dp_falling
                         and not me_air
                         and dx < 105
-                        and current_label != "MAX DP WHIFF PUNISH -> st.HP xx FLAMING DP"
+                        and not current_label.startswith("MAX DP WHIFF PUNISH")
                     )
                     emergency_aa = (
                         opp_air
@@ -442,12 +511,12 @@ def main():
                         and "HADOUKEN" not in current_label
                         and (busy_until_frame - frame) > 10
                     )
-                    if frame < busy_until_frame and not emergency_dp_punish and not emergency_aa and not emergency_fb and not just_exited_blockstun:
+                    if frame < busy_until_frame and not emergency_dizzy and not emergency_dp_punish and not emergency_aa and not emergency_fb and not just_exited_blockstun:
                         continue
 
                     move_count += 1
                     label, steps, commit = decide_ken(
-                        state, move_count, fb_dist, selector, just_exited_blockstun, tracker, opp_dp_falling, opp_dp_rising
+                        state, move_count, fb_dist, selector, just_exited_blockstun, tracker, opp_dp_falling, opp_dp_rising, opp_dizzy
                     )
 
                     try:
