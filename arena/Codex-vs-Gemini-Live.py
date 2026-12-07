@@ -103,9 +103,54 @@ async function feed(){
 buttons();feed()
 </script>"""
 
+def read_coach_strategies():
+    root = Path(__file__).resolve().parent.parent
+    out = {}
+    for key, rel in (("p1", "openai-ryu/strategy.json"), ("p2", "gemini-ken/strategy.json")):
+        p = root / rel
+        if p.is_file():
+            try:
+                out[key] = json.loads(p.read_text())
+            except (ValueError, OSError):
+                pass
+    return out
+
+
 class Seats(arena.API):
     def do_GET(self):
-        if self.path == "/events":
+        path = urlsplit(self.path).path
+        if path == "/hud":
+            hud_file = Path(__file__).resolve().parent / "hud.html"
+            body = hud_file.read_bytes() if hud_file.is_file() else b"<h1>HUD missing</h1>"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif path == "/hud-events":
+            match = self.server.arena
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            previous = None
+            try:
+                while True:
+                    with match.lock:
+                        match.refresh()
+                        state = match.state.copy()
+                    coaches = read_coach_strategies()
+                    sig = (state.get("epoch"), coaches.get("p1", {}).get("updated_unix"), coaches.get("p2", {}).get("updated_unix"))
+                    if sig != previous:
+                        previous = sig
+                        packet = {"state": state, "coaches": coaches}
+                        self.wfile.write((json.dumps(packet) + "\n").encode())
+                        self.wfile.flush()
+                    time.sleep(0.03)
+            except (BrokenPipeError, ConnectionResetError, FileNotFoundError):
+                return
+        elif self.path == "/events":
             match = self.server.arena
             if self.headers.get("Authorization", "").removeprefix("Bearer ") not in match.tokens:
                 return self.reply(401, {"error":"seat token required"})
@@ -141,6 +186,7 @@ class Seats(arena.API):
 
 class Server(arena.ThreadingHTTPServer):
     def serve_forever(self, *args, **kwargs):
+        print(f"Broadcast HUD: http://127.0.0.1:{self.server_port}/hud", flush=True)
         print(f"Give Gemini this P2 link: http://127.0.0.1:{self.server_port}/gemini#{self.arena.tokens[1]}",flush=True)
         print("Continuous play. Give Gemini the new link before selecting fighters. Both seats stream live state and can replace a plan on any frame.", flush=True)
         print("Codex match directory:", session, flush=True)

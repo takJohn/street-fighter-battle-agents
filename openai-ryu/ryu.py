@@ -2,8 +2,13 @@
 import argparse
 import json
 import random
+import subprocess
+import sys
 import time
 from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parent
 
 
 def grounded_combo(normal):
@@ -11,19 +16,129 @@ def grounded_combo(normal):
     return [(2, f"down {normal}"), (2, "down"), (2, "down forward"), (3, "forward hp"), (12, "down back")]
 
 
+def super_hadouken():
+    return [(2, "down"), (2, "down forward"), (2, "forward"), (2, "down"), (2, "down forward"), (3, "forward hp"), (12, "down back")]
+
+
+def incoming_projectile_dist(state, me):
+    best = None
+    mx = me["x"]
+    for p in state.get("projectiles") or []:
+        px, pdir = p["x"], p["direction"]
+        if (pdir == "right" and px <= mx + 20) or (pdir == "left" and px >= mx - 20):
+            d = abs(mx - px)
+            if best is None or d < best:
+                best = d
+    return best
+
+
+class CoachBridge:
+    """Hot-reloads openai-ryu/strategy.json from the live LLM Coach and publishes coach_feed.json."""
+    def __init__(self, folder):
+        self.feed_path = folder / "coach_feed.json"
+        self.strat_path = folder / "strategy.json"
+        self.strategy = {"stance": "balanced", "aggression": 0.55, "fireball_bias": 0.55, "jump_bias": 0.30, "callout": ""}
+        self._mtime = 0.0
+        self._last_emit = 0
+        self.last_observation = None
+        self.close_damage = 0
+        self.dx_samples = []
+        self.opp_proj_frames = 0
+        self.opp_jump_frames = 0
+
+    def poll_strategy(self):
+        try:
+            if self.strat_path.is_file():
+                mt = self.strat_path.stat().st_mtime
+                if mt > self._mtime:
+                    self._mtime = mt
+                    data = json.loads(self.strat_path.read_text())
+                    if isinstance(data, dict) and "stance" in data:
+                        self.strategy = data
+                        print(f"[RYU COACH UPDATE] stance={data['stance']} | {data.get('callout', '')}", flush=True)
+        except (OSError, ValueError):
+            pass
+        return self.strategy
+
+    def observe(self, state, force=False, close_damage=0):
+        observation = (state["round"], state["phase"], state["frame"] if not force else None)
+        if observation == self.last_observation:
+            return
+        self.last_observation = observation
+        self.close_damage += close_damage
+        players = state.get("players") or []
+        if len(players) < 2:
+            return
+        ryu, opp = players[0], players[1]
+        dx = abs(ryu["x"] - opp["x"])
+        self.dx_samples.append(dx)
+        if incoming_projectile_dist(state, ryu) is not None:
+            self.opp_proj_frames += 1
+        if opp["y"] > ryu["y"] + 25:
+            self.opp_jump_frames += 1
+        frame = state.get("frame", 0)
+        if not force and (frame - self._last_emit) < 90:
+            return
+        self._last_emit = frame
+        feed = {
+            "frame": frame,
+            "round": state.get("round", 0),
+            "phase": state.get("phase"),
+            "clock": state.get("clock", 99),
+            "wins": state.get("wins", [0, 0]),
+            "my_hp": ryu["health"],
+            "opp_hp": opp["health"],
+            "super_meter": ryu.get("super_meter", 0),
+            "avg_dx": round(sum(self.dx_samples) / max(1, len(self.dx_samples)), 1),
+            "close_damage_taken": self.close_damage,
+            "opp_projectiles_seen": self.opp_proj_frames // 10,
+            "opp_jumps_seen": self.opp_jump_frames // 15,
+        }
+        tmp = self.feed_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(feed))
+        tmp.replace(self.feed_path)
+        self.dx_samples.clear()
+        self.close_damage = 0
+        self.opp_proj_frames = 0
+        self.opp_jump_frames = 0
+
+
 class RyuStrategy:
     def __init__(self):
         self.round = None
         self.last_fireball = None
         self.guard_frames = 0
+        self.previous_hp = None
+        self.previous_gap = None
+        self.block_until = 0
 
-    def choose_move(self, state):
-        if state["round"] != self.round:
+    def observe_hit(self, state):
+        ryu, opponent = state["players"]
+        gap = abs(ryu["x"] - opponent["x"])
+        if self.round != state["round"]:
             self.round = state["round"]
             self.last_fireball = None
+            self.block_until = 0
+            self.previous_hp = None
+        took_close_hit = (self.previous_hp is not None and ryu["health"] < self.previous_hp
+                          and min(gap, self.previous_gap) <= 65)
+        damage = self.previous_hp - ryu["health"] if took_close_hit else 0
+        if damage:
+            self.block_until = state["frame"] + 12
+        self.previous_hp = ryu["health"]
+        self.previous_gap = gap
+        return damage
+
+    def choose_move(self, state, coach_strat=None):
+        self.observe_hit(state)
 
         ryu, opponent = state["players"]
         gap = abs(ryu["x"] - opponent["x"])
+        stance = (coach_strat or {}).get("stance", "balanced")
+        jump_bias = (coach_strat or {}).get("jump_bias", 0.30)
+        fb_bias = (coach_strat or {}).get("fireball_bias", 0.55)
+        fb_dist = incoming_projectile_dist(state, ryu)
+
         if opponent.get("dizzy"):
             if ryu["action_state"][0] not in (0, 2, 6):
                 return [(2, "")]
@@ -37,6 +152,12 @@ class RyuStrategy:
             return [(4, "forward")]
         if opponent["y"] > ryu["y"] + 12 and gap < 85:
             return [(2, "forward"), (2, "down"), (4, "down forward hp"), (8, "back")]
+        if state["frame"] < self.block_until and gap <= 85:
+            return [(min(4, self.block_until - state["frame"]), "down back")]
+        if ryu.get("super_ready") and gap >= 90 and opponent["health"] <= 40:
+            return super_hadouken()
+        if fb_dist is not None and stance == "anti_fireball" and 70 <= fb_dist <= 145 and jump_bias >= 0.45:
+            return [(6, "up forward"), (16, "forward"), (8, "hk"), (12, "down back")]
         if gap <= 35:
             return grounded_combo("mp")
         if gap <= 65:
@@ -46,23 +167,33 @@ class RyuStrategy:
         # Recheck frequently during guard so a jump-in can take priority.
         if self.last_fireball is not None:
             elapsed = state["frame"] - self.last_fireball
-            if elapsed < self.guard_frames + (12 if ahead else 0):
+            guard_bonus = 12 if ahead else 0
+            if stance in ("turtle", "bait_dp"):
+                guard_bonus += 14
+            elif stance == "rushdown":
+                guard_bonus -= 14
+            if elapsed < max(18, self.guard_frames + guard_bonus):
                 return [(4, "down back")]
 
         if gap < 125:
-            if ahead:
+            if (ahead and stance != "rushdown") or stance in ("turtle", "bait_dp"):
                 return [(4, "down back")]
             return [(4, "forward"), (4, "down back")]
 
+        if stance == "rushdown" and fb_bias < 0.40 and gap > 140:
+            return [(10, "forward"), (6, "down back")]
+
         self.last_fireball = state["frame"]
-        self.guard_frames = random.randint(40, 52)
+        lo, hi = (30, 42) if (stance == "zoning" or fb_bias >= 0.70) else (40, 52)
+        self.guard_frames = random.randint(lo, hi)
         return [(2, "down"), (2, "down forward"), (3, "forward hp"), (4, "down back")]
 
 
-def play(session):
+def play(session, coach_folder=ROOT):
     observation = session / "state.json"
     mailbox = session / "p1-action.json"
     strategy = RyuStrategy()
+    coach = CoachBridge(coach_folder)
     next_frame = 0
     while True:
         time.sleep(0.016)
@@ -70,11 +201,22 @@ def play(session):
             continue
         state = json.loads(observation.read_text())
         if state["phase"] == "complete":
+            coach.observe(state, force=True)
             print("Final score", *state["wins"], flush=True)
             return
-        if state["phase"] != "fighting" or state["frame"] < next_frame or mailbox.exists():
+        if state["phase"] == "between_rounds":
+            coach.observe(state, force=True)
             continue
-        move = strategy.choose_move(state)
+        if state["phase"] != "fighting":
+            continue
+        damage = strategy.observe_hit(state)
+        coach.observe(state, close_damage=damage)
+        coach_strat = coach.poll_strategy()
+        if damage:
+            next_frame = state["frame"]
+        if state["frame"] < next_frame or mailbox.exists():
+            continue
+        move = strategy.choose_move(state, coach_strat)
         steps = [dict(frames=count, keys=keys.split()) for count, keys in move]
         packet = session / "ryu.tmp"
         packet.write_text(json.dumps(dict(epoch=state["epoch"], steps=steps)))
@@ -85,4 +227,16 @@ def play(session):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("session", type=Path)
-    play(parser.parse_args().session)
+    parser.add_argument("--live-coach", action="store_true", help="Run a local tactical coach for this match")
+    args = parser.parse_args()
+    if args.live_coach:
+        folder = args.session / "ryu-coach"
+        folder.mkdir(exist_ok=True)
+        with subprocess.Popen([sys.executable, str(ROOT.parent / "arena" / "coach.py"),
+                               "--dir", str(folder), "--fighter", "ryu", "--provider", "heuristic"]) as coach:
+            try:
+                play(args.session, folder)
+            finally:
+                coach.terminate()
+    else:
+        play(args.session)

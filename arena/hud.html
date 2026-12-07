@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>SF2 Battle Agents — Live Broadcast HUD</title>
+<style>
+  :root {
+    --bg: #0b0e17;
+    --panel: rgba(20, 26, 42, 0.88);
+    --border: rgba(255, 255, 255, 0.1);
+    --p1: #38bdf8;
+    --p1-glow: rgba(56, 189, 248, 0.4);
+    --p2: #f97316;
+    --p2-glow: rgba(249, 115, 22, 0.4);
+    --gold: #facc15;
+    --danger: #ef4444;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: radial-gradient(circle at top, #172038 0%, var(--bg) 65%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
+    min-height: 100vh;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .topbar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 16px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px 20px;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  }
+  .fighter-head { display: flex; flex-direction: column; gap: 8px; }
+  .fighter-head.p2 { text-align: right; }
+  .name-row { display: flex; align-items: center; gap: 10px; }
+  .p2 .name-row { flex-direction: row-reverse; }
+  .name { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; }
+  .p1 .name { color: var(--p1); }
+  .p2 .name { color: var(--p2); }
+  .badge {
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    text-transform: uppercase; letter-spacing: 0.6px;
+    background: rgba(255,255,255,0.08); color: var(--muted);
+  }
+  .badge.dizzy { background: var(--gold); color: #111; animation: pulse 0.5s infinite alternate; }
+  .badge.super { background: #a855f7; color: #fff; animation: pulse 0.6s infinite alternate; }
+  @keyframes pulse { from { opacity: 0.7; transform: scale(0.98); } to { opacity: 1; transform: scale(1.05); } }
+
+  .bar-wrap {
+    height: 22px; background: rgba(0,0,0,0.55); border-radius: 8px;
+    overflow: hidden; border: 1px solid rgba(255,255,255,0.12); position: relative;
+  }
+  .hp-fill {
+    height: 100%; transition: width 0.08s linear;
+  }
+  .p1 .hp-fill { background: linear-gradient(90deg, #0284c7, #38bdf8); margin-left: auto; }
+  .p2 .hp-fill { background: linear-gradient(90deg, #f97316, #fbbf24); }
+  .hp-fill.low { background: linear-gradient(90deg, #dc2626, #f87171) !important; }
+  .hp-label {
+    position: absolute; inset: 0; display: flex; align-items: center;
+    padding: 0 10px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px #000;
+  }
+  .p1 .hp-label { justify-content: flex-start; }
+  .p2 .hp-label { justify-content: flex-end; }
+
+  .sub-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .p2 .sub-row { flex-direction: row-reverse; }
+  .super-wrap {
+    flex: 1; height: 9px; background: rgba(0,0,0,0.55); border-radius: 6px;
+    overflow: hidden; border: 1px solid rgba(255,255,255,0.08);
+  }
+  .super-fill { height: 100%; background: linear-gradient(90deg, #6366f1, #c084fc); transition: width 0.1s linear; }
+  .p1 .super-fill { margin-left: auto; }
+  .pips { display: flex; gap: 6px; }
+  .pip { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--gold); background: transparent; }
+  .pip.won { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+
+  .clock-box {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    min-width: 110px; padding: 8px 14px; border-radius: 12px;
+    background: rgba(0,0,0,0.45); border: 1px solid var(--border);
+  }
+  .clock { font-size: 38px; font-weight: 900; color: var(--gold); line-height: 1; font-variant-numeric: tabular-nums; }
+  .round-tag { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
+
+  .radar-card, .coach-card, .feed-card {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px;
+  }
+  .section-title {
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.2px;
+    color: var(--muted); margin-bottom: 10px; display: flex; justify-content: space-between;
+  }
+  .radar {
+    position: relative; height: 68px; background: linear-gradient(180deg, rgba(15,23,42,0.8), rgba(30,41,59,0.9));
+    border-radius: 10px; border: 1px solid rgba(255,255,255,0.08); overflow: hidden;
+  }
+  .floor { position: absolute; left: 0; right: 0; bottom: 10px; height: 2px; background: rgba(255,255,255,0.18); }
+  .dot {
+    position: absolute; width: 18px; height: 28px; border-radius: 5px; transform: translateX(-50%);
+    display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 900; color: #0b0e17;
+  }
+  .dot.p1 { background: var(--p1); box-shadow: 0 0 12px var(--p1-glow); }
+  .dot.p2 { background: var(--p2); box-shadow: 0 0 12px var(--p2-glow); }
+  .proj {
+    position: absolute; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, 50%);
+    background: radial-gradient(circle, #fff 0%, #38bdf8 55%, #1d4ed8 100%);
+    box-shadow: 0 0 12px #38bdf8;
+  }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .stance-pill {
+    display: inline-block; font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 8px;
+    text-transform: uppercase; letter-spacing: 0.8px; margin-bottom: 6px;
+  }
+  .p1-stance { background: rgba(56,189,248,0.16); color: var(--p1); border: 1px solid rgba(56,189,248,0.35); }
+  .p2-stance { background: rgba(249,115,22,0.16); color: var(--p2); border: 1px solid rgba(249,115,22,0.35); }
+  .callout { font-size: 14px; color: var(--text); line-height: 1.4; min-height: 20px; }
+
+  .feed { list-style: none; display: flex; flex-direction: column; gap: 6px; max-height: 210px; overflow-y: auto; }
+  .feed li {
+    font-size: 13px; padding: 7px 11px; border-radius: 8px;
+    background: rgba(255,255,255,0.04); border-left: 3px solid var(--muted);
+  }
+  .feed li.p1 { border-left-color: var(--p1); }
+  .feed li.p2 { border-left-color: var(--p2); }
+  .feed li.hype { border-left-color: var(--gold); background: rgba(250,204,21,0.08); font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="fighter-head p1">
+      <div class="name-row">
+        <span class="name" id="p1-name">P1 · Codex Ryu</span>
+        <span class="badge" id="p1-char">RYU</span>
+        <span class="badge super" id="p1-super-badge" style="display:none">SUPER READY</span>
+        <span class="badge dizzy" id="p1-dizzy" style="display:none">DIZZY!</span>
+      </div>
+      <div class="bar-wrap">
+        <div class="hp-fill" id="p1-hp-bar" style="width:100%"></div>
+        <div class="hp-label" id="p1-hp-txt">144 / 144</div>
+      </div>
+      <div class="sub-row">
+        <div class="pips"><div class="pip" id="p1-w1"></div><div class="pip" id="p1-w2"></div></div>
+        <div class="super-wrap"><div class="super-fill" id="p1-sup-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+
+    <div class="clock-box">
+      <div class="clock" id="clock">99</div>
+      <div class="round-tag" id="status">CONNECTING...</div>
+    </div>
+
+    <div class="fighter-head p2">
+      <div class="name-row">
+        <span class="name" id="p2-name">P2 · Gemini Ken</span>
+        <span class="badge" id="p2-char">KEN</span>
+        <span class="badge super" id="p2-super-badge" style="display:none">SUPER READY</span>
+        <span class="badge dizzy" id="p2-dizzy" style="display:none">DIZZY!</span>
+      </div>
+      <div class="bar-wrap">
+        <div class="hp-fill" id="p2-hp-bar" style="width:100%"></div>
+        <div class="hp-label" id="p2-hp-txt">144 / 144</div>
+      </div>
+      <div class="sub-row">
+        <div class="pips"><div class="pip" id="p2-w1"></div><div class="pip" id="p2-w2"></div></div>
+        <div class="super-wrap"><div class="super-fill" id="p2-sup-bar" style="width:0%"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="radar-card">
+    <div class="section-title">
+      <span>Live Stage Radar (Real RAM Projectiles)</span>
+      <span id="dx-label">Distance: -- px | Projectiles: 0</span>
+    </div>
+    <div class="radar" id="radar">
+      <div class="floor"></div>
+      <div class="dot p1" id="dot-p1" style="left:42%;bottom:10px">P1</div>
+      <div class="dot p2" id="dot-p2" style="left:58%;bottom:10px">P2</div>
+      <div id="proj-layer"></div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <div class="coach-card">
+      <div class="section-title"><span>Codex Corner Coach</span><span id="c1-meta"></span></div>
+      <div class="stance-pill p1-stance" id="c1-stance">BALANCED</div>
+      <div class="callout" id="c1-callout">Waiting for coach signal...</div>
+    </div>
+    <div class="coach-card">
+      <div class="section-title"><span>Gemini Corner Coach</span><span id="c2-meta"></span></div>
+      <div class="stance-pill p2-stance" id="c2-stance">BALANCED</div>
+      <div class="callout" id="c2-callout">Waiting for coach signal...</div>
+    </div>
+  </div>
+
+  <div class="feed-card">
+    <div class="section-title"><span>Live Play-by-Play Commentary</span><span id="frame-label">Frame 0</span></div>
+    <ul class="feed" id="feed"></ul>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+let prev = null;
+let lastCoach = { p1: '', p2: '' };
+
+function logEvent(text, cls = '') {
+  const ul = $('feed');
+  const li = document.createElement('li');
+  if (cls) li.className = cls;
+  li.textContent = text;
+  ul.prepend(li);
+  while (ul.children.length > 18) ul.lastChild.remove();
+}
+
+function updateCoach(side, data) {
+  if (!data || !data.stance) return;
+  $(`c${side}-stance`).textContent = data.stance.replace('_', ' ');
+  $(`c${side}-callout`).textContent = data.callout || '';
+  $(`c${side}-meta`).textContent = `agg ${data.aggression ?? '-'} · fb ${data.fireball_bias ?? '-'} · jmp ${data.jump_bias ?? '-'}`;
+  const sig = `${data.stance}:${data.callout}`;
+  if (lastCoach[`p${side}`] !== sig) {
+    lastCoach[`p${side}`] = sig;
+    logEvent(`${side === 1 ? 'Codex' : 'Gemini'} Coach → [${data.stance.toUpperCase()}] ${data.callout}`, `p${side}`);
+  }
+}
+
+function render(pkt) {
+  const s = pkt.state || {};
+  if (pkt.coaches) {
+    updateCoach(1, pkt.coaches.p1);
+    updateCoach(2, pkt.coaches.p2);
+  }
+  if (!s.epoch || !s.players) {
+    $('status').textContent = 'CHARACTER SELECT';
+    return;
+  }
+  const [p1, p2] = s.players;
+  $('clock').textContent = String(s.clock ?? 99).padStart(2, '0');
+  $('status').textContent = s.phase === 'complete' ? 'MATCH COMPLETE' : `ROUND ${s.round} · ${s.phase.toUpperCase()}`;
+  $('frame-label').textContent = `Frame ${s.frame} · Epoch ${s.epoch}`;
+
+  [p1, p2].forEach((p, idx) => {
+    const n = idx + 1;
+    const pct = Math.max(0, Math.min(100, (p.health / 144) * 100));
+    const bar = $(`p${n}-hp-bar`);
+    bar.style.width = pct + '%';
+    bar.classList.toggle('low', p.health <= 32);
+    $(`p${n}-hp-txt`).textContent = `${p.health} / 144`;
+    const sup = Math.max(0, Math.min(48, p.super_meter || 0));
+    $(`p${n}-sup-bar`).style.width = ((sup / 48) * 100) + '%';
+    $(`p${n}-super-badge`).style.display = p.super_ready ? 'inline-block' : 'none';
+    $(`p${n}-dizzy`).style.display = p.dizzy ? 'inline-block' : 'none';
+    if (p.character && p.character !== 'unknown') $(`p${n}-char`).textContent = p.character.toUpperCase();
+    $(`p${n}-w1`).classList.toggle('won', (s.wins?.[idx] || 0) >= 1);
+    $(`p${n}-w2`).classList.toggle('won', (s.wins?.[idx] || 0) >= 2);
+  });
+
+  // Stage radar (world x roughly 280..1000, y roughly 40..220)
+  const xPct = x => Math.max(3, Math.min(97, ((x - 260) / 760) * 100));
+  const yPx = y => 10 + Math.max(0, Math.min(36, (y - 40) * 0.22));
+  $('dot-p1').style.left = xPct(p1.x) + '%';
+  $('dot-p1').style.bottom = yPx(p1.y) + 'px';
+  $('dot-p2').style.left = xPct(p2.x) + '%';
+  $('dot-p2').style.bottom = yPx(p2.y) + 'px';
+
+  const projs = s.projectiles || [];
+  $('dx-label').textContent = `Distance: ${Math.abs(p1.x - p2.x)} px | Projectiles: ${projs.length}`;
+  const layer = $('proj-layer');
+  layer.innerHTML = '';
+  for (const pr of projs) {
+    const el = document.createElement('div');
+    el.className = 'proj';
+    el.style.left = xPct(pr.x) + '%';
+    el.style.bottom = yPx(pr.y) + 'px';
+    layer.append(el);
+  }
+
+  // Play-by-play commentary triggers
+  if (prev && prev.round === s.round && prev.phase === 'fighting') {
+    const [op1, op2] = prev.players;
+    const d1 = op1.health - p1.health;
+    const d2 = op2.health - p2.health;
+    if (d1 >= 22) logEvent(`R${s.round} t=${s.clock}: BIG HIT by Gemini! (-${d1} HP → P1 at ${p1.health} HP)`, 'p2');
+    if (d2 >= 22) logEvent(`R${s.round} t=${s.clock}: BIG HIT by Codex! (-${d2} HP → P2 at ${p2.health} HP)`, 'p1');
+    if (p1.dizzy && !op1.dizzy) logEvent(`R${s.round} t=${s.clock}: CODEX IS DIZZY! Big punish window for Gemini!`, 'hype');
+    if (p2.dizzy && !op2.dizzy) logEvent(`R${s.round} t=${s.clock}: GEMINI IS DIZZY! Big punish window for Codex!`, 'hype');
+    if (p1.super_ready && !op1.super_ready) logEvent(`R${s.round}: Codex Super Combo READY!`, 'p1');
+    if (p2.super_ready && !op2.super_ready) logEvent(`R${s.round}: Gemini Super Combo READY!`, 'p2');
+    if (s.phase !== 'fighting') {
+      const winner = (s.wins[0] > prev.wins[0]) ? 'CODEX' : (s.wins[1] > prev.wins[1]) ? 'GEMINI' : 'DRAW';
+      const perf = (p1.health === 144 || p2.health === 144) ? ' (PERFECT!)' : '';
+      logEvent(`ROUND ${s.round} OVER — ${winner} TAKES IT${perf}! Score: ${s.wins[0]}–${s.wins[1]}`, 'hype');
+    }
+  } else if (!prev && s.phase === 'fighting') {
+    logEvent(`Round ${s.round} FIGHT!`, 'hype');
+  }
+  prev = s;
+}
+
+async function connect() {
+  try {
+    const r = await fetch('/hud-events');
+    if (!r.ok) throw Error('HUD stream failed: ' + r.status);
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '';
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        if (line) render(JSON.parse(line));
+      }
+    }
+  } catch (e) {
+    $('status').textContent = 'RECONNECTING...';
+  }
+  setTimeout(connect, 800);
+}
+connect();
+</script>
+</body>
+</html>

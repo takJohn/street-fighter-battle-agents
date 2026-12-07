@@ -1,9 +1,11 @@
 import json
 import sys
 import time
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+ROOT = Path(__file__).resolve().parent
 URL = sys.argv[1]
 TOKEN = sys.argv[2]
 STYLE = sys.argv[3] if len(sys.argv) > 3 else "adaptive_ken"
@@ -265,7 +267,73 @@ class AdaptiveSelector:
         return best
 
 
-def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy):
+class CoachBridge:
+    """Hot-reloads strategy.json from the live LLM Coach and publishes coach_feed.json."""
+    def __init__(self, folder):
+        self.feed_path = folder / "coach_feed.json"
+        self.strat_path = folder / "strategy.json"
+        self.strategy = {"stance": "balanced", "aggression": 0.55, "fireball_bias": 0.50, "jump_bias": 0.40, "callout": ""}
+        self._mtime = 0.0
+        self._last_emit = 0
+        self.dx_samples = []
+        self.opp_proj_frames = 0
+        self.opp_jump_frames = 0
+
+    def reset_window(self):
+        self.dx_samples.clear()
+        self.opp_proj_frames = 0
+        self.opp_jump_frames = 0
+
+    def poll_strategy(self):
+        try:
+            if self.strat_path.is_file():
+                mt = self.strat_path.stat().st_mtime
+                if mt > self._mtime:
+                    self._mtime = mt
+                    data = json.loads(self.strat_path.read_text())
+                    if isinstance(data, dict) and "stance" in data:
+                        self.strategy = data
+                        print(f"[COACH UPDATE] stance={data['stance']} | {data.get('callout', '')}", flush=True)
+        except (OSError, ValueError):
+            pass
+        return self.strategy
+
+    def observe(self, state, dx, fb_dist, opp_air, selector, force=False):
+        self.dx_samples.append(dx)
+        if fb_dist is not None:
+            self.opp_proj_frames += 1
+        if opp_air:
+            self.opp_jump_frames += 1
+        frame = state.get("frame", 0)
+        if not force and (frame - self._last_emit) < 90:
+            return
+        self._last_emit = frame
+        opp, me = state["players"][0], state["players"][1]
+        top = sorted(
+            ((k, v[0], round(v[1], 1)) for k, v in selector.stats.items()),
+            key=lambda x: -x[2],
+        )[:5]
+        feed = {
+            "frame": frame,
+            "round": state.get("round", 0),
+            "phase": state.get("phase"),
+            "clock": state.get("clock", 99),
+            "wins": state.get("wins", [0, 0]),
+            "my_hp": me["health"],
+            "opp_hp": opp["health"],
+            "super_meter": me.get("super_meter", 0),
+            "avg_dx": round(sum(self.dx_samples) / max(1, len(self.dx_samples)), 1),
+            "opp_projectiles_seen": self.opp_proj_frames // 10,
+            "opp_jumps_seen": self.opp_jump_frames // 15,
+            "top_tactics": [{"name": n, "uses": u, "net": s} for n, u, s in top],
+        }
+        tmp = self.feed_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(feed))
+        tmp.replace(self.feed_path)
+        self.reset_window()
+
+
+def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy, coach_strat=None):
     horizon = state.get("horizon", 240)
     mode = state.get("mode", "live")
     opp, me = state["players"][0], state["players"][1]
@@ -275,6 +343,9 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
     opp_mode = opp.get("action_state", [0, 0])[0]
     lead = me["health"] - opp["health"]
     super_ready = bool(me.get("super_ready", False))
+    stance = (coach_strat or {}).get("stance", "balanced")
+    jump_bias = (coach_strat or {}).get("jump_bias", 0.45)
+    fb_bias = (coach_strat or {}).get("fireball_bias", 0.50)
 
     # 0. DIZZY MAX-DAMAGE PUNISH: Opponent is stunned on the ground -> blow up 50%+ of their life bar!
     if opp_dizzy and dx <= 155 and not me_air:
@@ -317,24 +388,36 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
         else:
             label, core, commit = "POST-BLOCK cr.MK xx HADOUKEN", crmk_xx_hadouken("hp") + block(18), 26
 
-    # 3. REAL ON-SCREEN PROJECTILE REACTION (exact RAM x/y/direction — zero guessing!)
+    # 3. REAL ON-SCREEN PROJECTILE REACTION (exact RAM x/y/direction — modulated by Coach stance!)
     elif fb_dist is not None and not me_air:
         if fb_dist <= 52 and dx <= 115:
             label, core, commit = "LP DP THROUGH FIREBALL (I-FRAMES)", dp("lp") + block(16), 24
-        elif dx > 185 and 75 <= fb_dist <= 165:
+        elif stance != "turtle" and dx > 185 and 75 <= fb_dist <= 165 and jump_bias >= 0.25:
             label, core, commit = "FORWARD JUMP OVER FAR FIREBALL", escape_corner_jump_fb(), 42
-        elif 95 <= dx <= 185 and 65 <= fb_dist <= 140:
+        elif stance in ("anti_fireball", "rushdown", "balanced") and 95 <= dx <= 185 and 65 <= fb_dist <= 140 and jump_bias >= 0.35:
             label, core, commit = "FIREBALL JUMP PUNISH -> j.HK cr.MK xx DP", jump_over_fb_combo() + block(18), 52
         else:
             label, core, commit = "BLOCK FIREBALL -> STEP -> GUARD", block(14) + [step(10, "forward")] + block(14), 34
 
-    # 4. Far range (dx > 155): Safe approach + fireball check (no blind jumps!)
+    # 4. Far range (dx > 155): Coach-modulated approach / zoning
     elif dx > 155:
-        candidates = [
-            ("BLOCK -> STEP IN -> GUARD", block(12) + [step(14, "forward")] + block(14), 36),
-            ("BLK -> HP HADOUKEN -> GUARD", block(10) + hadouken("hp") + block(20), 32),
-            ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(12) + [step(12, "forward")] + block(12), 40),
-        ]
+        if stance in ("turtle", "zoning") or fb_bias >= 0.70:
+            candidates = [
+                ("BLK -> HP HADOUKEN -> GUARD", block(10) + hadouken("hp") + block(22), 32),
+                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(12) + [step(10, "forward")] + block(14), 38),
+            ]
+        elif stance in ("rushdown", "anti_fireball"):
+            candidates = [
+                ("BLOCK -> STEP IN -> GUARD", block(10) + [step(18, "forward")] + block(12), 34),
+                ("FORWARD JUMP IN (COACH RUSHDOWN)", escape_corner_jump_fb(), 42),
+                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(10) + [step(14, "forward")] + block(12), 38),
+            ]
+        else:
+            candidates = [
+                ("BLOCK -> STEP IN -> GUARD", block(12) + [step(14, "forward")] + block(14), 36),
+                ("BLK -> HP HADOUKEN -> GUARD", block(10) + hadouken("hp") + block(20), 32),
+                ("LP HADOUKEN -> STEP IN -> GUARD", hadouken("lp") + block(12) + [step(12, "forward")] + block(12), 40),
+            ]
         label, core, commit = selector.choose(candidates, move_count)
 
     # 5. Mid range (65 <= dx <= 155): High-EV footsies + safe pressure
@@ -388,8 +471,9 @@ def main():
     prev_me_mode = 0
     prev_opp_y = 40
     selector = AdaptiveSelector()
+    coach = CoachBridge(ROOT)
 
-    print(f"Adaptive Hybrid Gemini ST Ken (real projectiles + Super + dizzy) connecting to {URL}...", flush=True)
+    print(f"Adaptive Hybrid Gemini ST Ken (Coach + Fighter | real telemetry) connecting to {URL}...", flush=True)
 
     while True:
         try:
@@ -407,6 +491,8 @@ def main():
                     rnd = state.get("round", 0)
 
                     if phase == "complete":
+                        if state.get("players"):
+                            coach.observe(state, 0, None, False, selector, force=True)
                         print(
                             f"MATCH COMPLETE! Final score (P1-P2): {state.get('wins')} | round={rnd} frame={frame}",
                             flush=True,
@@ -414,6 +500,8 @@ def main():
                         return
 
                     if epoch == 0 or phase != "fighting":
+                        if phase == "between_rounds" and state.get("players"):
+                            coach.observe(state, 0, None, False, selector, force=True)
                         busy_until_frame = 0
                         current_label = ""
                         continue
@@ -448,6 +536,8 @@ def main():
                     opp_air = opp_y > 75
                     me_air = me["y"] > 45
                     fb_dist = incoming_projectile_dist(state, me)
+                    coach.observe(state, dx, fb_dist, opp_air, selector)
+                    coach_strat = coach.poll_strategy()
 
                     # Detect opponent Dragon Punch (special state mode 10/12 while airborne) & real dizzy flag
                     opp_dp_rising = (opp_mode in (10, 12) and opp_y > 60 and opp_rising)
@@ -487,7 +577,7 @@ def main():
 
                     move_count += 1
                     label, steps, commit = decide_ken(
-                        state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy
+                        state, move_count, fb_dist, selector, just_exited_blockstun, opp_dp_falling, opp_dp_rising, opp_dizzy, coach_strat
                     )
 
                     try:
