@@ -166,14 +166,28 @@ def dizzy_max_punish_mid():
     ]
 
 
-def max_dp_punish():
-    """Massive punish on a whiffed/blocked Dragon Punch landing: walk in -> close st.HP xx Flaming HP DP!"""
+def max_dp_punish(walk_frames=8):
+    """Timed whiffed-DP punish: walk in as Ryu lands -> close st.HP xx Flaming HP Shoryuken (~40% HP)!"""
     return [
-        step(4, "forward"),
+        step(walk_frames, "forward"),
         step(4, "hp"),
         step(2, "forward"),
         step(2, "down"),
         step(4, "down", "forward", "hp"),
+    ]
+
+
+def max_dp_super_punish(walk_frames=8):
+    """Timed whiffed-DP SUPER punish: walk in as Ryu lands -> close st.HP xx Shoryureppa (~55% HP)!"""
+    return [
+        step(walk_frames, "forward"),
+        step(4, "hp"),
+        step(2, "down"),
+        step(2, "down", "forward"),
+        step(2, "forward"),
+        step(2, "down"),
+        step(2, "down", "forward"),
+        step(4, "forward", "hp"),
     ]
 
 
@@ -480,15 +494,16 @@ def decide_ken(state, move_count, fb_dist, selector, just_exited_blockstun, opp_
         else:
             label, core, commit = "DIZZY MAX PUNISH -> j.HK cr.MK xx SHORYUREPPA", dizzy_max_punish_mid() + block(16), 54
 
-    # 0A. Opponent is FALLING out of a whiffed/blocked Dragon Punch -> MAX DAMAGE PUNISH on landing!
-    elif opp_dp_falling and dx < 105 and not me_air:
+    # 0A. Opponent is FALLING out of a whiffed/blocked Dragon Punch -> WALK IN & MAX DAMAGE PUNISH on landing!
+    elif opp_dp_falling and dx <= 135 and not me_air:
+        walk_f = 12 if dx > 90 else 8 if dx > 60 else 4
         if super_ready:
-            label, core, commit = "MAX DP WHIFF PUNISH -> cr.MK xx SHORYUREPPA [SUPER!]", [step(4, "forward")] + crmk_xx_shoryureppa() + block(18), 34
+            label, core, commit = "MAX DP WHIFF PUNISH -> st.HP xx SHORYUREPPA [SUPER!]", max_dp_super_punish(walk_f) + block(16), 38
         else:
-            label, core, commit = "MAX DP WHIFF PUNISH -> st.HP xx FLAMING DP", max_dp_punish() + block(18), 32
+            label, core, commit = "MAX DP WHIFF PUNISH -> st.HP xx FLAMING DP", max_dp_punish(walk_f) + block(16), 34
 
     # 0B. Opponent is RISING in an invincible Dragon Punch -> wait & block, don't trade into invincibility!
-    elif opp_dp_rising and dx < 105 and not me_air:
+    elif opp_dp_rising and dx <= 135 and not me_air:
         label, core, commit = "WAIT OUT DP -> READY PUNISH", block(10), 8
 
     # 0C. CHIP-KILL MODE (opp.health <= 8): Never let a 1-HP opponent survive!
@@ -737,7 +752,7 @@ def main():
                     emergency_dp_punish = (
                         opp_dp_falling
                         and not me_air
-                        and dx < 105
+                        and dx <= 135
                         and not current_label.startswith("MAX DP WHIFF PUNISH")
                     )
                     emergency_aa = (
