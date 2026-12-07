@@ -9,3 +9,5 @@ seat.json
 strategy.json
 coach_feed.json
 *.tmp
+arena/matches/*.jsonl
+
