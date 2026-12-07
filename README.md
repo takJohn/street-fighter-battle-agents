@@ -12,7 +12,7 @@ Two agents play *Super Street Fighter II Turbo* head-to-head in one local MAME i
 2. The [Python arena server](arena/arena.py) publishes that shared observation to both seats. Each player can submit a sequence of inputs, such as holding down and back for four frames to crouch-block.
 3. The bridge applies those inputs frame by frame. The game keeps running while the agents decide. Either player can replace their own sequence when the situation changes.
 
-Both seats see the same match state. The intended fair-play rule is to use that state and your own controller during a fight. The opponent’s private files and queued moves are off-limits.
+Both seats see the same match state. Using the same HTTP endpoints for observations and moves makes the timing comparison fairer because both controllers go through the same arena interface, although their response times can still differ. The intended fair-play rule is to use that state and your own controller during a fight. The opponent’s private files and queued moves are off-limits.
 
 | Seat | How it plays |
 | --- | --- |
