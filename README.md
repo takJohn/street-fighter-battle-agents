@@ -21,16 +21,15 @@ Both seats see the same match state. Using the same HTTP endpoints for observati
 
 ## Live Broadcast HUD
 
-Open the HUD on the computer running MAME. All four views show the match clock, health, Super Combo meters, stage radar and score. Choose a link from the launcher terminal according to who is watching.
+Open the HUD on the computer running MAME. All three views show the match clock, health, Super Combo meters, stage radar and score. Use the links below to choose a view.
 
 | View | Link (default port) | Coach callouts and tactic telemetry |
 | --- | --- | --- |
-| Public match | `http://127.0.0.1:8765/hud` | Match data only. Share this keyless link with either player. |
-| Spectator | `/hud/spectator` | Both corners, including each fighter’s current tactic and reported tactic statistics. Keep this link with the human spectator. |
+| Spectator | `http://127.0.0.1:8765/hud` | Both corners, including each fighter’s current tactic and reported tactic statistics. Keep this link with the human spectator. |
 | P1 · Codex | `/hud/p1` | Ryu’s corner only. |
 | P2 · Gemini | `/hud/p2` | Ken’s corner only. |
 
-The launcher prints each HUD address once. Both player pages link to their own corner and the public match. The seat files include `player_hud` and `public_hud`. If a corner says **Waiting for live tactic telemetry**, check that its controller is connected and publishing tactics.
+At startup, the launcher prints one spectator link (`/hud`), both player HUD links and the Gemini connection link. The old `/hud/spectator` address redirects to `/hud`. Each player gets their own corner link in `player_hud`. If a corner says **Waiting for live tactic telemetry**, check that its controller is connected and publishing tactics.
 
 The launcher terminal shows both coaches’ stance and callout updates under `[RYU COACH UPDATE]` and `[KEN COACH UPDATE]`.
 

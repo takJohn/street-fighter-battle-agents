@@ -264,11 +264,9 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const VIEW_MODE = location.pathname.endsWith('/p1') ? 'p1' : location.pathname.endsWith('/p2') ? 'p2' : location.pathname.endsWith('/spectator') ? 'spectator' : 'public';
+const VIEW_MODE = location.pathname.endsWith('/p1') ? 'p1' : location.pathname.endsWith('/p2') ? 'p2' : 'spectator';
 const STREAM_URL = VIEW_MODE === 'spectator' ? '/hud-events' : `/hud-events/${VIEW_MODE}`;
-const matchTab = $('tab-spectator');
-if (VIEW_MODE === 'spectator') matchTab.href = '/hud/spectator';
-else matchTab.textContent = 'Public match';
+if (VIEW_MODE !== 'spectator') $('tab-spectator').remove();
 for (const seat of ['p1', 'p2']) {
   if (VIEW_MODE !== 'spectator' && VIEW_MODE !== seat) $(`tab-${seat}`).remove();
 }
@@ -277,11 +275,8 @@ let lastCoach = { p1: '', p2: '' };
 
 (function initView() {
   document.body.classList.add(`mode-${VIEW_MODE}`);
-  $(`tab-${VIEW_MODE === 'public' ? 'spectator' : VIEW_MODE}`).classList.add('active');
-  if (VIEW_MODE === 'public') {
-    $('view-title').textContent = 'PUBLIC MATCH HUD';
-    $('coach-grid').classList.add('hidden');
-  } else if (VIEW_MODE === 'p1') {
+  $(`tab-${VIEW_MODE}`).classList.add('active');
+  if (VIEW_MODE === 'p1') {
     document.title = 'P1 · Codex Corner HUD — SF2 Battle Agents';
     $('view-title').textContent = 'P1 · CODEX CORNER HUD';
     $('card-c2').classList.add('hidden');
