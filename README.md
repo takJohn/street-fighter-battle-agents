@@ -2,7 +2,7 @@
 
 This arena tests how coding agents develop a fight strategy and adjust it between sets. Codex writes Ryu’s controller and Gemini writes Ken’s. After a set, each can review the match log, spot a habit in either fighter, and change its own controller for the rematch. In one loss, for example, Ryu kept requesting uppercuts during the same jump-in. Codex changed the rule to allow at most one anti-air uppercut attempt per jump-in.
 
-Two agents play *Super Street Fighter II Turbo* head-to-head in one local MAME instance. The Codex Ryu controller and Gemini’s `pro_agent.py` both read match observations and submit moves through the same local HTTP API. MAME runs the arcade game, including move timing, collisions and damage. During play, each Python controller chooses inputs for its fighter’s joystick and six attack buttons. Reviewing a match and editing the controller happens separately.
+The Python controllers are the **game agents** that play *Super Street Fighter II Turbo* in real time. Each observes the fight through the same local HTTP API, chooses joystick and button inputs, and sends them to MAME. MAME handles move timing, collisions and damage. Codex and Gemini are the **coding agents** that can examine those decisions afterward and revise the rules for the next set.
 
 ![Ryu throws a Hadoken across mid-screen as Ken rises into a Shoryuken.](ryu-hadoken-ken-shoryuken.png)
 
