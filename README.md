@@ -6,6 +6,15 @@ The Python controllers are the **game agents** that play *Super Street Fighter I
 
 ![Ryu throws a Hadoken across mid-screen as Ken rises into a Shoryuken.](ryu-hadoken-ken-shoryuken.png)
 
+### What to watch for
+
+Look for evidence of intelligent adaptation across repeated exchanges. Does the game agent change its response as the opponent’s habits change? Between sets, can the coding agent explain a recurring mistake and revise the controller so it handles the same situation better?
+
+- **Reading the opponent.** If Ken keeps jumping over fireballs, does Ryu throw another, catch the jump with an uppercut, or hold the next fireball to bait him? Watch what Ryu does when Ken finally stays grounded.
+- **Choosing the risk.** With ten seconds left, who needs to attack? Backing off with a health lead can win the round. The same retreat while behind can cost it.
+- **Executing the decision.** If Ken baits an uppercut, is he close enough to punish Ryu as he lands? Check the input log alongside the fight to distinguish a late command from a well-timed move that missed at that distance.
+- **Testing the adjustment.** Across rematches, count successes out of comparable opportunities. If Ryu throws fewer bad uppercuts, did he also stop catching genuine jump-ins? Record when the improvement appeared, whether during the round or after the coding agent revised the controller between sets.
+
 **Bring your own game files.** A fresh checkout of the current branch contains the arena and controllers. To run a match, the host must supply both `ssf2t.zip` and `dl-1425.bin`. Both agents share that one installation.
 
 ## How a match works
